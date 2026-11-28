@@ -46,6 +46,7 @@ type Deps struct {
 	Console http.Handler // the embedded UI
 	Archive http.Handler // /v1/archive/, mounted behind the bearer check; nil leaves the paths unmounted
 	Memory  http.Handler // /v1/memory/, mounted behind the bearer check; nil leaves the paths unmounted
+	LLM     http.Handler // /v1/llm/, mounted behind the bearer or x-api-key check; nil leaves the paths unmounted
 	// Throttle slows client addresses that keep presenting invalid tokens; nil means the defaults of auth.NewThrottle.
 	Throttle *auth.Throttle
 	OAuth    http.Handler // /.well-known/ and /oauth/, open (the client has no token yet); nil leaves the paths unmounted
@@ -102,6 +103,9 @@ func Handler(d Deps) http.Handler {
 	}
 	if d.Memory != nil {
 		mux.Handle("/v1/memory/", authenticate(d, d.Memory))
+	}
+	if d.LLM != nil {
+		mux.Handle("/v1/llm/", authenticateLLM(d, d.LLM))
 	}
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		tok, ok := r.Context().Value(tokenKey{}).(store.Token)
@@ -205,6 +209,56 @@ func checkToken(d Deps, w http.ResponseWriter, r *http.Request, plain string) (s
 		return tok, false
 	}
 	return tok, true
+}
+
+// LLMHandler is the restricted listener for containers on the docker network: /healthz and /v1/llm/ and nothing else.
+func LLMHandler(d Deps) http.Handler {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	if d.Throttle == nil {
+		d.Throttle = auth.NewThrottle(d.Now)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	if d.LLM != nil {
+		mux.Handle("/v1/llm/", authenticateLLM(d, d.LLM))
+	}
+	return mux
+}
+
+// authenticateLLM accepts the token as a bearer or as x-api-key (the Anthropic SDKs send the latter). Two different
+// credentials in one request are refused. The body is not read here: the LLM routes have their own, larger limit.
+func authenticateLLM(d Deps, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bearer, hasBearer := bearerToken(r.Header.Get("Authorization"))
+		key := strings.TrimSpace(r.Header.Get("x-api-key"))
+		switch {
+		case hasBearer && key != "" && bearer != key:
+			http.Error(w, "conflicting credentials", http.StatusBadRequest)
+			return
+		case !hasBearer && key == "":
+			unauthorized(w, d.PublicURL)
+			return
+		}
+		plain := bearer
+		if !hasBearer {
+			plain = key
+		}
+		tok, ok := checkToken(d, w, r, plain)
+		if !ok {
+			return
+		}
+		r.Header.Del("X-Cammut-Client-IP")
+		r.Header.Set("X-Cammut-Client-IP", clientip.FromRequest(r))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenKey{}, tok)))
+	})
 }
 
 func authenticate(d Deps, next http.Handler) http.Handler {

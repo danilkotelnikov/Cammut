@@ -93,6 +93,11 @@ async function fake() {
   if (method === 'POST' && (m = p.match(/^\/v1\/default\/banks\/([^/]+)\/memories\/recall$/))) {
     reply(200, { results: model.includes('norecall') ? [] : (banks.live[m[1]]?.facts || []).map((f) => ({ text: f })) });
   }
+  if (method === 'GET' && /^\/v1\/default\/banks\/[^/]+\/operations$/.test(p)) {
+    const off = Number(url.searchParams.get('offset') || 0); const lim = Math.min(50, Number(url.searchParams.get('limit') || 20));   // a small page cap makes resume page by what came back
+    reply(200, { total: rj('ops.json', []).length, operations: rj('ops.json', []).slice(off, off + lim) });
+  }
+  if (method === 'POST' && /^\/v1\/default\/banks\/[^/]+\/operations\/[^/]+\/retry$/.test(p)) reply(200, { success: true });
   reply(404, {});
 }
 
@@ -542,4 +547,85 @@ t('the lock is released when a run ends, so two runs in a row both work', () => 
   const s = sandbox();
   assert.equal(s.run(SET_A, { input: KEY1 }).status, 0);
   assert.equal(s.run(['test']).status, 0);
+});
+
+t('presets: gemini uses gemini-3.5-flash-lite through the gemini provider; anthropic suggests claude-haiku-5-5', () => {
+  const s = sandbox();
+  const r = s.run(['set', '--preset', 'gemini', '--key-stdin', '--yes'], { input: KEY1 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(s.container().env.HINDSIGHT_API_LLM_PROVIDER, 'gemini');
+  assert.equal(s.container().env.HINDSIGHT_API_LLM_MODEL, 'gemini-3.5-flash-lite');
+  assert.match(s.run(['presets']).stdout, /anthropic\s+anthropic\s+\(provider default\)\s+claude-haiku-5-5/);
+});
+
+t('resume: the dry run lists credit failures only; --yes re-queues each of them and nothing else', () => {
+  const s = sandbox();
+  const credit = "APIStatusError: Error code: 402 - {'error': {'code': 'insufficient_credits'}}";
+  fs.writeFileSync(s.f('fake/ops.json'), JSON.stringify([{ id: 'op-1', operation_type: 'retain', error_message: credit },
+    { id: 'op-2', operation_type: 'refresh_mental_model', error_message: "APIStatusError: Error code: 402 - {'error': {'message': 'Insufficient funds'}}" }, { id: 'op-3', operation_type: 'retain', error_message: 'ValueError: bad input' },
+    { id: 'op-4', operation_type: 'retain', error_message: 'ValueError: chunk 4021 too long' }]));
+  const dry = s.run(['resume']);
+  assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+  assert.match(dry.stdout, /2 failed operation\(s\) from an empty credit balance: refresh_mental_model 1, retain 1/);
+  assert.ok(!s.seq().some((x) => x.endsWith('/retry')), 'a dry run re-queues nothing');
+  const r = s.run(['resume', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(s.seq().filter((x) => x.endsWith('/retry')), ['POST /v1/default/banks/default/operations/op-1/retry', 'POST /v1/default/banks/default/operations/op-2/retry']);
+  assert.match(r.stdout, /re-queued 2, failed to re-queue 0/);
+});
+
+t('resume: pages by what came back and re-queues every credit failure', () => {
+  const s = sandbox();
+  const credit = "APIStatusError: Error code: 402 - {'error': {'code': 'insufficient_credits'}}";
+  fs.writeFileSync(s.f('fake/ops.json'), JSON.stringify(Array.from({ length: 120 }, (_, i) => ({ id: `op-${i}`, operation_type: 'retain', error_message: credit }))));
+  const r = s.run(['resume', '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(s.seq().filter((x) => x.endsWith('/retry')).length, 120);
+});
+
+t('vertexai: a service-account file replaces the key; the override mounts it read-only and sets project, region and path', () => {
+  const s = sandbox();
+  const sa = s.f('root/private/vertex-sa.json');
+  fs.writeFileSync(sa, '{"type": "service_account"}');
+  const r = s.run(['set', '--preset', 'vertexai', '--vertex-project', 'antigravity-workspace-510304', '--vertex-sa-file', sa, '--yes']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const env = s.container().env;
+  assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, 'vertexai');
+  assert.equal(env.HINDSIGHT_API_LLM_MODEL, 'gemini-3.5-flash-lite');
+  assert.equal(env.HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID, 'antigravity-workspace-510304');
+  assert.equal(env.HINDSIGHT_API_LLM_VERTEXAI_REGION, 'global');
+  assert.equal(env.HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY, '/run/secrets/vertex-sa.json');
+  assert.ok(fs.readFileSync(s.P.override, 'utf8').includes(`      - "${sa}:/run/secrets/vertex-sa.json:ro"\n`));
+  const bad = s.run(['set', '--preset', 'vertexai', '--vertex-project', 'antigravity-workspace-510304', '--vertex-sa-file', sa, '--key-stdin'], { input: KEY1 });
+  assert.equal(bad.status, 2, 'a key is refused for vertexai');
+  assert.equal(s.run(['set', '--preset', 'vertexai', '--yes']).status, 2, 'vertexai without the service-account file is refused');
+  assert.equal(s.run(['set', '--preset', 'gemini', '--yes']).status, 2, 'other providers still need a key');
+});
+
+t('layout knobs: HLLM_COMPOSE_FILES and HLLM_BEARER_VAR fit the /opt/memory layout (compose.yaml only, tenant key name)', () => {
+  const s = sandbox();
+  fs.rmSync(s.f('opt/shared-memory/deployment/compose.4gb.yaml'));
+  fs.writeFileSync(s.f('root/private/shared-memory.env'), `HINDSIGHT_API_TENANT_API_KEY=${BEARER}\n`);
+  const extra = { HLLM_COMPOSE_FILES: 'compose.yaml', HLLM_BEARER_VAR: 'HINDSIGHT_API_TENANT_API_KEY' };
+  const r = s.run(['set', '--preset', 'anthropic', '--key-stdin', '--yes'], { input: KEY1, extra });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(s.container().env.HINDSIGHT_API_LLM_PROVIDER, 'anthropic');
+  const up = s.calls().find((c) => c.tool !== 'curl' && c.argv.includes('up'));
+  assert.ok(!up.argv.includes('compose.4gb.yaml') && up.argv.includes('compose.llm.yaml'));
+  assert.ok(s.calls().filter((c) => c.tool === 'curl').every((c) => c.auth === 'ok'), 'the canary used the tenant key');
+  assert.equal(s.run(['set', '--preset', 'anthropic', '--key-stdin', '--yes'], { input: KEY1 }).status, 3, 'default layout refuses: compose.4gb.yaml is missing');
+});
+
+t('preset agy: points at host.docker.internal with extra_hosts host-gateway and gemini-3.8-flash-medium default', () => {
+  const s = sandbox();
+  const bad = s.run(['set', '--preset', 'agy', '--key-stdin', '--yes'], { input: KEY1 });
+  assert.equal(bad.status, 2, 'http base URL still requires --allow-insecure-url');
+  const r = s.run(['set', '--preset', 'agy', '--allow-insecure-url', '--key-stdin', '--yes'], { input: KEY1 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const env = s.container().env;
+  assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, 'openai');
+  assert.equal(env.HINDSIGHT_API_LLM_MODEL, 'gemini-3.8-flash-medium');
+  assert.equal(env.HINDSIGHT_API_LLM_BASE_URL, 'http://host.docker.internal:18889/v1');
+  const ov = fs.readFileSync(s.P.override, 'utf8');
+  assert.ok(ov.includes('    extra_hosts:\n      - "host.docker.internal:host-gateway"\n'), ov);
 });
