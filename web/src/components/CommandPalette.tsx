@@ -49,13 +49,12 @@ export function CommandPalette({ open, commands, onClose }: { open: boolean; com
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]" style={{ background: "var(--cm-scrim)" }} onMouseDown={onClose}>
+    <div className="cm-scrim" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
-        className="cm-glass w-full max-w-lg overflow-hidden shadow-[var(--cm-pop-shadow)]"
-        style={{ background: "var(--cm-glass-solid)" }}
+        aria-label="Commands"
+        className="cm-pal"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={onKey}
       >
@@ -65,18 +64,14 @@ export function CommandPalette({ open, commands, onClose }: { open: boolean; com
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={shown[active] ? `${listId}-${shown[active].id}` : undefined}
-          aria-label="Search pages and actions"
-          placeholder="Search pages and actions"
+          aria-label="Command"
+          placeholder="Jump to a page or run a command"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="w-full border-b bg-transparent px-4 py-3.5 text-sm outline-none"
-          style={{ borderColor: "var(--cm-border)", color: "var(--cm-text)" }}
         />
-        <ul id={listId} role="listbox" aria-label="Results" className="max-h-72 overflow-auto p-1.5">
+        <ul id={listId} role="listbox" aria-label="Results">
           {shown.length === 0 ? (
-            <li className="px-3 py-3 text-sm" style={{ color: "var(--cm-muted)" }}>
-              Nothing matches.
-            </li>
+            <li className="cm-empty">Nothing matches.</li>
           ) : (
             shown.map((c, i) => (
               <li
@@ -89,16 +84,13 @@ export function CommandPalette({ open, commands, onClose }: { open: boolean; com
                   onClose()
                   c.run()
                 }}
-                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm"
-                style={i === active ? { background: "var(--cm-active-bg)", color: "var(--cm-active-ink)" } : undefined}
+                className="cm-opt"
               >
-                <span aria-hidden="true">{c.icon}</span>
-                <span className="flex-1">{c.label}</span>
-                {c.hint ? (
-                  <span className="text-xs" style={{ color: "var(--cm-muted)" }}>
-                    {c.hint}
-                  </span>
-                ) : null}
+                <span className="cm-chips">
+                  {c.icon}
+                  {c.label}
+                </span>
+                {c.hint ? <span className="cm-muted">{c.hint}</span> : null}
               </li>
             ))
           )}

@@ -19,7 +19,7 @@ const row = (over: Partial<AuditRow> = {}): AuditRow => ({
   ms: 0,
   note: "created",
   ip: "198.51.100.7",
-  actor: "user:alice",
+  actor: "user:danil",
   ...over,
 })
 
@@ -39,7 +39,7 @@ describe("Audit", () => {
       row({ actor: "", token_id: 99, upstream: "github", tool: "fetch", note: "" }),
     ])
     render(<Audit />)
-    expect(await screen.findByText("user:alice")).toBeInTheDocument()
+    expect(await screen.findByText("user:danil")).toBeInTheDocument()
     expect(await screen.findByText("warp")).toBeInTheDocument()
     expect(screen.getByText("token #99")).toBeInTheDocument()
   })
@@ -50,7 +50,8 @@ describe("Audit", () => {
     await waitFor(() => expect(api.audit).toHaveBeenCalledTimes(1))
     expect(vi.mocked(api.audit).mock.calls[0][0]).toMatchObject({ limit: 50, offset: 0 })
     await user.type(screen.getByLabelText("Server"), "admin")
-    await user.selectOptions(screen.getByLabelText(/^Result/), "false")
+    await user.click(screen.getByLabelText("Result"))
+    await user.click(screen.getByRole("option", { name: "Failed" }))
     await user.click(screen.getByRole("button", { name: "Apply" }))
     await waitFor(() => expect(api.audit).toHaveBeenCalledTimes(2))
     expect(vi.mocked(api.audit).mock.calls[1][0]).toMatchObject({ upstream: "admin", ok: "false", limit: 50, offset: 0 })
@@ -73,5 +74,35 @@ describe("Audit", () => {
     render(<Audit />)
     expect(await screen.findByText(/use RFC 3339/)).toBeInTheDocument()
     expect(screen.queryByText("Nothing matches.")).not.toBeInTheDocument()
+  })
+
+  it("shows a result as a dot and a word, and has no native select", async () => {
+    vi.mocked(api.audit).mockResolvedValue([row(), row({ ok: false, note: "denied" })])
+    render(<Audit />)
+    expect(await screen.findByText("Succeeded")).toBeInTheDocument()
+    expect(screen.getByText("Failed")).toBeInTheDocument()
+    expect(document.querySelectorAll(".cm-status .cm-dot")).toHaveLength(2)
+    expect(document.querySelector("select")).toBeNull()
+  })
+
+  it("clears the filters and asks the server again without them", async () => {
+    const user = userEvent.setup()
+    render(<Audit />)
+    await waitFor(() => expect(api.audit).toHaveBeenCalledTimes(1))
+    await user.type(screen.getByLabelText("Tool contains"), "recall")
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+    await waitFor(() => expect(api.audit).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByRole("button", { name: "Clear" }))
+    await waitFor(() => expect(api.audit).toHaveBeenCalledTimes(3))
+    expect(vi.mocked(api.audit).mock.calls[2][0]).toMatchObject({ tool: "", upstream: "" })
+    expect(screen.getByLabelText("Tool contains")).toHaveValue("")
+  })
+
+  it("keeps Apply pressable while a load runs, so Enter in a filter still works", async () => {
+    vi.mocked(api.audit).mockImplementation(() => new Promise(() => {}))
+    render(<Audit />)
+    await waitFor(() => expect(api.audit).toHaveBeenCalled())
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled()
+    expect(screen.getByLabelText("Server")).toHaveAttribute("placeholder", "Example: github, or admin")
   })
 })

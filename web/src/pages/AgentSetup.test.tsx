@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -13,24 +13,25 @@ import { AgentSetup, readScopes, writeScopes } from "./AgentSetup"
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.tokens.list).mockResolvedValue([])
-  vi.mocked(api.me).mockResolvedValue({ username: "alice", github_linked: false, site_origin: "https://cammut.example" })
+  vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "https://cammut.example" })
 })
 
 describe("Agent Setup", () => {
   it("shows capability stages separately and does not claim automatic memory from an MCP connection", async () => {
     render(<AgentSetup />)
-    expect(await screen.findByText(/Tools connected:/)).toHaveTextContent(/unverified/)
-    expect(screen.getByText(/Capture:/)).toHaveTextContent(/unverified/)
-    expect(screen.getByText(/Recall injected:/)).toHaveTextContent(/unverified/)
-    expect(screen.getByText(/Compaction:/)).toHaveTextContent(/unverified/)
+    const stages = await screen.findByLabelText("Client capabilities")
+    for (const name of ["Tools", "Capture", "Recall injection", "Compaction"]) expect(within(stages).getByText(name)).toBeInTheDocument()
+    expect(within(stages).getAllByText("Not verified")).toHaveLength(4)
+    expect(document.body.textContent).not.toContain(String.fromCharCode(0xb7))
+    expect(document.querySelector("select")).toBeNull()
     expect(screen.getByText(/MCP access alone/i)).toBeInTheDocument()
   })
 
   it("fills the MCP endpoint from the server's site origin when the console is on the private tunnel, and keeps a hand-typed one", async () => {
-    vi.mocked(api.me).mockResolvedValue({ username: "alice", github_linked: false, site_origin: "https://cammut.example" })
+    vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "https://cammut.example" })
     const user = userEvent.setup()
     render(<AgentSetup />)
-    const field = await screen.findByLabelText(/MCP endpoint/)
+    const field = await screen.findByLabelText("MCP endpoint")
     await waitFor(() => expect(field).toHaveValue("https://cammut.example/mcp"))
     expect(document.body.innerHTML).not.toMatch(/tiffany/i)
     await user.clear(field)
@@ -39,9 +40,9 @@ describe("Agent Setup", () => {
   })
 
   it("leaves the MCP endpoint empty when the server knows no site origin", async () => {
-    vi.mocked(api.me).mockResolvedValue({ username: "alice", github_linked: false, site_origin: "" })
+    vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "" })
     render(<AgentSetup />)
-    expect(await screen.findByLabelText(/MCP endpoint/)).toHaveValue("")
+    expect(await screen.findByLabelText("MCP endpoint")).toHaveValue("")
   })
 
   it("creates a client-specific read-only credential and reveals it only once, outside the config preview", async () => {
@@ -51,7 +52,7 @@ describe("Agent Setup", () => {
     const user = userEvent.setup()
     render(<AgentSetup />)
     await user.type(await screen.findByLabelText("Token label"), "claude-test")
-    await user.click(screen.getByRole("button", { name: "Create scoped token" }))
+    await user.click(screen.getByRole("button", { name: "Create token" }))
     await waitFor(() => expect(api.tokens.create).toHaveBeenCalledWith({
       label: "claude-test",
       scopes: readScopes,
@@ -76,9 +77,10 @@ describe("Agent Setup", () => {
     vi.mocked(api.tokens.create).mockResolvedValue({ label: "t", scopes: readScopes, expires_at: null, token: "cmt_X" })
     const user = userEvent.setup()
     render(<AgentSetup />)
-    await user.selectOptions(await screen.findByLabelText("Token expiry"), "never")
+    await user.click(await screen.findByLabelText("Token expires after"))
+    await user.click(screen.getByRole("option", { name: "Never" }))
     await user.type(screen.getByLabelText("Token label"), "t")
-    await user.click(screen.getByRole("button", { name: "Create scoped token" }))
+    await user.click(screen.getByRole("button", { name: "Create token" }))
     await waitFor(() => expect(api.tokens.create).toHaveBeenCalledWith({ label: "t", scopes: readScopes }))
   })
 
@@ -91,7 +93,35 @@ describe("Agent Setup", () => {
     const user = userEvent.setup()
     render(<AgentSetup />)
     await user.click(await screen.findByRole("button", { name: "Revoke codex-test" }))
-    await user.click(screen.getByRole("button", { name: "Confirm revoke" }))
+    const dialog = await screen.findByRole("dialog", { name: "Revoke codex-test?" })
+    expect(dialog).toHaveTextContent("Other tokens, MCP servers and hooks remain unchanged.")
+    await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
     await waitFor(() => expect(api.tokens.revoke).toHaveBeenCalledWith("codex-test"))
+  })
+
+  it("keeps every caution: in a line when it is a consequence, in a hint otherwise", async () => {
+    vi.mocked(api.tokens.create).mockResolvedValue({ label: "t", scopes: readScopes, expires_at: null, token: "cmt_X" })
+    const user = userEvent.setup()
+    render(<AgentSetup />)
+    expect(await screen.findByText("After that date hooks and tools get 403 and memory stops without a notice.")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "More about automatic memory" }))
+    expect(screen.getByRole("note")).toHaveTextContent(/Warp has no hooks/)
+    await user.keyboard("{Escape}")
+    await user.type(screen.getByLabelText("Token label"), "t")
+    await user.click(screen.getByRole("button", { name: "Create token" }))
+    const once = await screen.findByLabelText("One-time token")
+    expect(once).toHaveTextContent("CAMMUT_TOKEN_CLAUDE")
+    expect(once).toHaveTextContent("Do not paste the token into a config file, URL, command history or ticket.")
+  })
+
+  it("changes the preview and the variable name with the chosen client", async () => {
+    const user = userEvent.setup()
+    render(<AgentSetup />)
+    await user.click(await screen.findByRole("button", { name: "Codex CLI" }))
+    expect(screen.getByRole("button", { name: "Codex CLI" })).toHaveAttribute("aria-pressed", "true")
+    await waitFor(() => expect(screen.getByLabelText("Install preview")).toHaveTextContent("CAMMUT_TOKEN_CODEX"))
+    await user.click(screen.getByRole("button", { name: "Warp or other MCP client" }))
+    expect(screen.queryByLabelText("Install preview")).toBeNull()
+    expect(screen.getByText(/No generic config or lifecycle hook can be installed safely/)).toBeInTheDocument()
   })
 })

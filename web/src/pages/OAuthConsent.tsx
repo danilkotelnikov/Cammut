@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { Button } from "@heroui/react"
 import { api, ApiError, type OAuthRequest } from "../api"
 import { Banner } from "../components/Banner"
-import { Wordmark } from "../brand/AsCube"
+import { PlusIcon } from "../components/icons"
+import { AsCube } from "../brand/AsCube"
+import { Button } from "../kit"
 
 /** The owner answers an app's request to connect. The app's one-time code travels only in the address this page sends the browser to. */
 export function OAuthConsent() {
@@ -33,34 +34,54 @@ export function OAuthConsent() {
   }
 
   return (
-    <main className="cm-glass mx-auto mt-16 flex max-w-md flex-col gap-4 rounded-2xl p-6">
-      <Wordmark />
-      <h1 className="text-xl font-semibold tracking-tight">Connect an app</h1>
-      {error ? <Banner title={error} /> : null}
-      {info ? (
-        <>
-          <p className="text-sm">
-            <strong>{info.client_name}</strong> wants to use your Cammut. It will send you back to <span className="mono">{info.redirect_host}</span>.
-          </p>
-          <div>
-            <p className="mb-1 text-xs opacity-70">It will be allowed to use</p>
-            <ul className="mono flex flex-col gap-1 text-sm">
-              {info.scopes.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-          <p className="text-xs opacity-70">The connection stays until you end it on the Apps page. You will not be asked to sign in again.</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" isDisabled={busy} onPress={() => void answer(false)}>
-              Deny
-            </Button>
-            <Button isPending={busy} onPress={() => void answer(true)}>
-              Allow
-            </Button>
-          </div>
-        </>
-      ) : null}
+    <main className="cm-solo">
+      <div className="cm-card">
+        <div className="cm-pair">
+          <span className="cube">
+            <AsCube size={44} title="Cammut" />
+          </span>
+          {info ? (
+            <>
+              <PlusIcon />
+              <span className="cm-tile lg" aria-hidden="true">
+                {info.client_name.slice(0, 1).toUpperCase()}
+              </span>
+            </>
+          ) : null}
+        </div>
+        {info ? (
+          <h1>
+            <span>{info.client_name}</span> wants to use your tools and memory
+          </h1>
+        ) : (
+          <h1>Connect an app</h1>
+        )}
+        {error ? <Banner title={error} /> : null}
+        {info ? (
+          <>
+            <p className="cm-muted">
+              It will send you back to <span className="mono">{info.redirect_host}</span> after you answer.
+            </p>
+            <div>
+              <p className="cm-small cm-muted cm-gap">It will be allowed to use</p>
+              <ul className="cm-list2 mono">
+                {info.scopes.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ul>
+            </div>
+            <p className="cm-small cm-muted">The connection stays until you end it on the Apps page. You will not be asked to sign in again.</p>
+            <div className="cm-two">
+              <Button size="lg" disabled={busy} onClick={() => void answer(false)}>
+                Deny
+              </Button>
+              <Button size="lg" variant="primary" busy={busy} onClick={() => void answer(true)}>
+                Allow
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </div>
     </main>
   )
 }

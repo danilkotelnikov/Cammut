@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -39,14 +39,18 @@ describe("Servers", () => {
   it("lists upstreams with their status and secret state", async () => {
     render(<Servers />)
     expect(await screen.findByText("github")).toBeInTheDocument()
-    expect(screen.getByText("unreachable")).toBeInTheDocument()
-    expect(screen.getByText("GITHUB_PAT missing")).toBeInTheDocument()
+    expect(screen.getByText("Offline")).toBeInTheDocument()
+    expect(screen.getByText("401")).toBeInTheDocument()
+    expect(screen.getByText("GITHUB_PAT")).toBeInTheDocument()
+    expect(screen.getByText("Not set")).toBeInTheDocument()
+    expect(document.querySelector("select")).toBeNull()
   })
 
   it("keeps a typed secret out of the DOM once the dialog is closed, and never sends it without Save", async () => {
     const user = userEvent.setup()
     render(<Servers />)
-    await user.click(await screen.findByRole("button", { name: "Secret" }))
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit key" }))
     await user.type(await screen.findByLabelText("Value"), "github_pat_SUPERSECRET")
     expect(screen.getByLabelText("Value")).toHaveValue("github_pat_SUPERSECRET")
     await user.click(screen.getByRole("button", { name: "Cancel" }))
@@ -59,7 +63,8 @@ describe("Servers", () => {
     vi.mocked(api.secrets.put).mockResolvedValue(undefined)
     const user = userEvent.setup()
     render(<Servers />)
-    await user.click(await screen.findByRole("button", { name: "Secret" }))
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit key" }))
     await user.type(await screen.findByLabelText("Value"), "github_pat_SUPERSECRET")
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(api.secrets.put).toHaveBeenCalledWith("GITHUB_PAT", "github_pat_SUPERSECRET", { purpose: "mcp-upstream-bearer", hosts: ["x.example"] }))
@@ -72,7 +77,8 @@ describe("Servers", () => {
     vi.mocked(api.secrets.put).mockRejectedValue(new ApiError(400, "invalid input: secret names look like GITHUB_PAT"))
     const user = userEvent.setup()
     render(<Servers />)
-    await user.click(await screen.findByRole("button", { name: "Secret" }))
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit key" }))
     await user.type(await screen.findByLabelText("Value"), "x")
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByText(/secret names look like GITHUB_PAT/)).toBeInTheDocument()
@@ -90,11 +96,11 @@ describe("Servers", () => {
     const user = userEvent.setup()
     render(<Servers />)
     await user.click(await screen.findByRole("button", { name: "Add server" }))
-    await user.type(await screen.findByLabelText(/Secret value/), "github_pat_SUPERSECRET")
+    await user.type(await screen.findByLabelText("Secret value (optional)"), "github_pat_SUPERSECRET")
     await user.click(screen.getByRole("button", { name: "Cancel" }))
-    await waitFor(() => expect(screen.queryByLabelText(/Secret value/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByLabelText("Secret value (optional)")).not.toBeInTheDocument())
     await user.click(screen.getByRole("button", { name: "Add server" }))
-    expect(await screen.findByLabelText(/Secret value/)).toHaveValue("")
+    expect(await screen.findByLabelText("Secret value (optional)")).toHaveValue("")
   })
 
   it("the Composio preset names the secret and sends the key in x-api-key", async () => {
@@ -104,11 +110,11 @@ describe("Servers", () => {
     render(<Servers />)
     await user.click(await screen.findByRole("button", { name: "Add server" }))
     await user.click(await screen.findByRole("button", { name: "Composio" }))
-    expect(screen.getByLabelText(/Key header/)).toHaveValue("x-api-key")
+    expect(screen.getByLabelText("Key header (optional)")).toHaveValue("x-api-key")
     const addr = screen.getByLabelText(/Address/)
     await user.type(addr, "abc123?user_id=u1")
-    await user.type(screen.getByLabelText(/Secret value/), "ck_test")
-    await user.click(screen.getByRole("button", { name: "Add" }))
+    await user.type(screen.getByLabelText("Secret value (optional)"), "ck_test")
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add server" }))
     await waitFor(() =>
       expect(api.upstreams.add).toHaveBeenCalledWith({
         name: "composio",
@@ -124,11 +130,63 @@ describe("Servers", () => {
     vi.mocked(api.upstreams.patch).mockResolvedValue(undefined)
     const user = userEvent.setup()
     render(<Servers />)
-    await user.click(await screen.findByRole("button", { name: "Secret" }))
-    await user.type(await screen.findByLabelText(/Key header/), "x-api-key")
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit key" }))
+    await user.type(await screen.findByLabelText("Key header (optional)"), "x-api-key")
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(api.upstreams.patch).toHaveBeenCalledWith("github", { auth_header: "x-api-key" }))
     expect(api.secrets.put).not.toHaveBeenCalled()
     expect(await screen.findByText("Key header saved for github.")).toBeInTheDocument()
+  })
+
+  it("switches a server off with its switch", async () => {
+    vi.mocked(api.upstreams.patch).mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<Servers />)
+    await user.click(await screen.findByRole("switch", { name: "Enable github" }))
+    await waitFor(() => expect(api.upstreams.patch).toHaveBeenCalledWith("github", { enabled: false }))
+  })
+
+  it("tests a connection from the row menu and says the result in words", async () => {
+    vi.mocked(api.upstreams.test).mockResolvedValue({ ok: true, tools: ["a", "b"], millis: 120, error: "" })
+    const user = userEvent.setup()
+    render(<Servers />)
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Test connection" }))
+    expect(await screen.findByText("github: connected, 2 tools in 120 ms.")).toBeInTheDocument()
+  })
+
+  it("removes a server only after the question that states the consequence", async () => {
+    vi.mocked(api.upstreams.remove).mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<Servers />)
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }))
+    const dialog = await screen.findByRole("dialog", { name: "Remove github?" })
+    expect(dialog).toHaveTextContent("Agents lose its tools at once. Its stored secret is kept.")
+    expect(api.upstreams.remove).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api.upstreams.remove).toHaveBeenCalledWith("github"))
+    expect(await screen.findByText("github removed.")).toBeInTheDocument()
+  })
+
+  it("has one main button on the page and an invitation when the list is empty", async () => {
+    vi.mocked(api.upstreams.list).mockResolvedValue([])
+    render(<Servers />)
+    expect(await screen.findByText("Add your first server, for example GitHub.")).toBeInTheDocument()
+    expect(document.querySelectorAll(".cm-btn.primary")).toHaveLength(1)
+  })
+
+  it("shows Checking on the row while a connection test runs", async () => {
+    let finish!: (r: { ok: boolean; tools: string[]; millis: number; error: string }) => void
+    vi.mocked(api.upstreams.test).mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const user = userEvent.setup()
+    render(<Servers />)
+    await user.click(await screen.findByRole("button", { name: "More actions for github" }))
+    await user.click(screen.getByRole("menuitem", { name: "Test connection" }))
+    expect(await screen.findByText("Checking")).toBeInTheDocument()
+    finish({ ok: false, tools: [], millis: 0, error: "refused" })
+    expect(await screen.findByText("github: refused")).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText("Checking")).toBeNull())
   })
 })

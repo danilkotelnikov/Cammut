@@ -1,130 +1,109 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { Button, Chip, Input, Label, Table, TextField } from "@heroui/react"
 import { api, ApiError, type ArchiveAlerts, type MemBrief, type MemNote, type MemProject, type MemReview, type MemStatus } from "../api"
 import { relativeTime } from "../format"
 import { Banner } from "../components/Banner"
-import { Confirm } from "../components/Dialog"
+import { Button, Confirm, Hint, Menu, Note, PageHead, Pick, Scopes, Seg, Status, Tag, TextInput, type MenuItem } from "../kit"
 
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.")
 const kinds = ["decision", "finding", "codemap", "howto", "error_fix", "task", "state", "preference"]
+const kindOptions = [{ value: "", label: "All kinds" }, ...kinds.map((k) => ({ value: k, label: k }))]
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`
+const word = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
 type Tab = "notes" | "brief"
+const tabs: { value: Tab; label: string }[] = [
+  { value: "notes", label: "Notes" },
+  { value: "brief", label: "Brief" },
+]
 
-function StatusStrip({ status, alerts }: { status: MemStatus | null; alerts: ArchiveAlerts | null }) {
+function StatusCard({ status, alerts }: { status: MemStatus | null; alerts: ArchiveAlerts | null }) {
   const archiveAlert = alerts !== null && (alerts.recipient_changes > 0 || alerts.replica_stale)
+  const d = status?.delivery
   return (
-    <div
-      aria-label="Memory status"
-      data-alert={archiveAlert ? "true" : "false"}
-      className={"flex flex-col gap-1 rounded-lg border px-3 py-2 text-sm " + (archiveAlert ? "border-red-500/60 bg-red-500/10" : "border-current/20")}
-    >
-      <div>
-        {status ? `${plural(status.notes, "note")} · ${plural(status.briefs, "brief")}` : "Notes and briefs: loading…"}
+    <section className="cm-card" aria-label="Memory status" data-alert={archiveAlert ? "true" : "false"}>
+      <div className="cm-rowline">
+        <span className="k">Stored</span>
+        <span className="v">{status ? `${plural(status.notes, "note")}, ${plural(status.briefs, "brief")}` : "Loading"}</span>
+        <span />
       </div>
-      {alerts && alerts.recipient_changes > 0 ? (
-        <div className="text-red-600 dark:text-red-400">
-          Archive recipient set changed for {plural(alerts.recipient_changes, "project")}. If you made the change, acknowledge it with <span className="mono">cammut archive pins ack</span>.
+      {alerts ? (
+        <div className="cm-rowline">
+          <span className="k">Archive</span>
+          <span className="v">
+            {plural(alerts.segments, "segment")}, replica checked {alerts.replica_last_run_at ? relativeTime(alerts.replica_last_run_at) : "never"}
+          </span>
+          <Status kind={archiveAlert ? "bad" : "ok"}>{archiveAlert ? "Needs a look" : "In order"}</Status>
         </div>
       ) : null}
-      {alerts && alerts.replica_stale ? (
-        <div className="text-red-600 dark:text-red-400">
-          Archive replica is missing or older than 36 h ({plural(alerts.unreplicated, "segment")} not replicated): transcripts on the PC will not be swept.
+      {d ? (
+        <div role="group" aria-label="Delivery">
+          <div className="cm-rowline">
+            <span className="k">Last brief read</span>
+            <span className="v">
+              {relativeTime(d.at)}, session {d.last_session || "(no session id)"}, {d.agent}, brief version {d.brief_version}{" "}
+              <Hint label="the last brief read" text="The server recorded this brief read before the response finished. The client did not confirm it. Emission, injection and use by the agent stay unknown." />
+            </span>
+            <span />
+          </div>
+          <div className="cm-rowline">
+            <span className="k">Server recorded</span>
+            <span className="v">
+              <Scopes list={d.delivered} none="Nothing" /> <span className="cm-muted cm-small">Not recorded:</span> <Scopes list={d.not_delivered} none="none" />
+            </span>
+            <span />
+          </div>
         </div>
       ) : null}
-      {alerts && !archiveAlert ? (
-        <div className="opacity-70">
-          Archive: {plural(alerts.segments, "segment")}, replica verified {alerts.replica_last_run_at ? relativeTime(alerts.replica_last_run_at) : "never"}.
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function Delivery({ d }: { d: NonNullable<MemStatus["delivery"]> }) {
-  return (
-    <section aria-label="Delivery" className="rounded-lg border border-current/20 px-3 py-2 text-sm">
-      <p className="font-medium">
-        Last session {d.last_session || "(no session id)"} · {d.agent} · brief v{d.brief_version} · {relativeTime(d.at)}
-      </p>
-      <p>
-        Server recorded: <span className="mono">{d.delivered.length ? d.delivered.join(", ") : "nothing"}</span>
-      </p>
-      <p>
-        Not recorded: <span className="mono">{d.not_delivered.length ? d.not_delivered.join(", ") : "none"}</span>
-      </p>
-      <p className="text-xs opacity-60">Server recorded this brief read before response completion; not client-confirmed. Emission, injection and agent consumption remain unknown.</p>
     </section>
   )
 }
 
 function NoteRow({ n, open, onToggle, onRetract, onHistory, onConfirm }: { n: MemNote; open: boolean; onToggle: () => void; onRetract: () => void; onHistory: () => void; onConfirm: () => void }) {
+  const items: MenuItem[] = []
+  if (n.status === "active" && n.epistemic !== "observed") items.push({ label: "Confirm as observed", onSelect: onConfirm })
+  if (n.key) items.push({ label: "History", onSelect: onHistory })
+  if (n.status === "active") items.push({ label: "Retract", onSelect: onRetract })
   return (
-    <Table.Row id={n.id}>
-      <Table.Cell>
-        <Chip size="sm" variant="secondary">
-          {n.kind}
-        </Chip>
-      </Table.Cell>
-      <Table.Cell>
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">{n.title}</span>
-          {n.key ? <span className="mono text-xs opacity-70">{n.key}</span> : null}
-          {open ? (
-            <div className="flex flex-col gap-1">
-              <p className="whitespace-pre-wrap text-sm">{n.body}</p>
-              <div className="flex flex-wrap gap-1">
-                {n.tags.map((t) => (
-                  <Chip key={t} size="sm" variant="soft">
-                    {t}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </Table.Cell>
-      <Table.Cell>
-        <span className="whitespace-nowrap text-xs">{relativeTime(n.updated_at)}</span>
-      </Table.Cell>
-      <Table.Cell>
-        <span className="text-xs">{n.source_agent}</span>
-      </Table.Cell>
-      <Table.Cell>
-        <div className="flex flex-col items-start gap-1">
-          <Chip size="sm" variant="soft" color={n.status === "active" ? "success" : "default"}>
-            {n.status}
-          </Chip>
-          {n.epistemic !== "observed" ? (
-            <Chip size="sm" variant="soft" color={n.epistemic === "speculative" ? "warning" : "default"}>
+    <tr>
+      <td data-l="Kind">
+        <Tag>{n.kind}</Tag>
+      </td>
+      <th scope="row" className="wide" data-l="Title">
+        <span className="name">{n.title}</span>
+        {n.key ? <span className="sub mono">{n.key}</span> : null}
+        {open ? (
+          <>
+            <p className="body">{n.body}</p>
+            <span className="cm-chips">
+              {n.tags.map((t) => (
+                <Tag key={t}>{t}</Tag>
+              ))}
+            </span>
+          </>
+        ) : null}
+      </th>
+      <td className="when" data-l="Updated">
+        {relativeTime(n.updated_at)}
+      </td>
+      <td className="nw" data-l="Source">{n.source_agent}</td>
+      <td data-l="Status">
+        <Status kind={n.status === "active" ? "ok" : "idle"}>{word(n.status)}</Status>
+        {n.epistemic !== "observed" ? (
+          <>
+            <br />
+            <Tag className="cm-under" warn={n.epistemic === "speculative"}>
               {n.epistemic}
-            </Chip>
-          ) : null}
-        </div>
-      </Table.Cell>
-      <Table.Cell>
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" onPress={onToggle}>
-            {open ? "Hide" : "Show"}
-          </Button>
-          {n.status === "active" && n.epistemic !== "observed" ? (
-            <Button size="sm" variant="secondary" onPress={onConfirm}>
-              Confirm
-            </Button>
-          ) : null}
-          {n.key ? (
-            <Button size="sm" variant="secondary" onPress={onHistory}>
-              History
-            </Button>
-          ) : null}
-          {n.status === "active" ? (
-            <Button size="sm" variant="danger" onPress={onRetract}>
-              Retract
-            </Button>
-          ) : null}
-        </div>
-      </Table.Cell>
-    </Table.Row>
+            </Tag>
+          </>
+        ) : null}
+      </td>
+      <td className="r">
+        <Button size="sm" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} ${n.title}`} onClick={onToggle}>
+          {open ? "Hide" : "Show"}
+        </Button>
+        {items.length > 0 ? <Menu name={n.title} items={items} /> : null}
+      </td>
+    </tr>
   )
 }
 
@@ -249,172 +228,162 @@ export function Memory() {
   const empty = projects !== null && projects.length === 0
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Memory</h1>
-        <p className="text-sm opacity-70">Explicit agent notes and on-demand briefs. Connection or a stored brief does not prove automatic capture, injection or compaction recovery.</p>
-      </div>
+    <>
+      <PageHead title="Memory" line="Notes your agents saved, and the brief built from them." hint="A connection or a stored brief does not prove automatic capture, injection or recovery after compaction." />
 
       {error ? <Banner title={error} /> : null}
-      <StatusStrip status={status} alerts={alerts} />
+      {alerts && alerts.recipient_changes > 0 ? (
+        <Note kind="err">
+          The archive recipient set changed for {plural(alerts.recipient_changes, "project")}. If you made the change, confirm it with <code className="cm-inl">cammut archive pins ack</code>.
+        </Note>
+      ) : null}
+      {alerts && alerts.replica_stale ? (
+        <Note kind="err">
+          The archive replica is missing or older than 36 h ({plural(alerts.unreplicated, "segment")} not copied). Transcripts on the PC will not be swept.
+        </Note>
+      ) : null}
+      <StatusCard status={status} alerts={alerts} />
       {reviews.length > 0 ? (
-        <section aria-label="Suggested replacements" className="flex flex-col gap-2 rounded-lg border border-current/20 px-3 py-2 text-sm">
-          <p className="font-medium">Suggested replacements ({reviews.length})</p>
-          <p className="text-xs opacity-70">A newer note looks like an update of an older one. Nothing changes until you choose.</p>
+        <section className="cm-card" aria-label="Suggested replacements">
+          <div className="cm-cardh">
+            <h2>
+              Suggested replacements ({reviews.length}) <Hint label="suggested replacements" text="A newer note looks like an update of an older one. Nothing changes until you choose." />
+            </h2>
+          </div>
           {reviews.map((r) => (
-            <div key={r.id} className="flex flex-col gap-1 border-t border-current/10 pt-2">
-              <p>
-                <span className="opacity-70">New:</span> {r.note.title}. {r.note.body}
-              </p>
-              <p>
-                <span className="opacity-70">Old:</span> {r.candidate.title}. {r.candidate.body}
-              </p>
-              <p className="text-xs opacity-70">similarity {r.cosine.toFixed(2)}</p>
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" onPress={() => void resolveReview(r.id, "apply")}>
-                  Replace the old note
-                </Button>
-                <Button size="sm" variant="secondary" onPress={() => void resolveReview(r.id, "dismiss")}>
-                  Keep both
-                </Button>
+            <div key={r.id} role="group" aria-label={`Suggestion for ${r.note.title}`}>
+              <div className="cm-rowline">
+                <span className="k">New</span>
+                <span className="v">
+                  {r.note.title}. {r.note.body}
+                </span>
+                <span />
+              </div>
+              <div className="cm-rowline">
+                <span className="k">Old</span>
+                <span className="v">
+                  {r.candidate.title}. {r.candidate.body}
+                </span>
+                <span />
+              </div>
+              <div className="cm-rowline">
+                <span className="k">Similarity</span>
+                <span className="v">{r.cosine.toFixed(2)}</span>
+                <span className="cm-chips">
+                  <Button size="sm" onClick={() => void resolveReview(r.id, "apply")}>
+                    Replace the old note
+                  </Button>
+                  <Button size="sm" onClick={() => void resolveReview(r.id, "dismiss")}>
+                    Keep both
+                  </Button>
+                </span>
               </div>
             </div>
           ))}
         </section>
       ) : null}
-      {status?.delivery ? <Delivery d={status.delivery} /> : null}
 
       {empty ? (
-        <p className="text-sm opacity-70">No notes yet. Agents save notes with memory_remember and memory_handoff; they appear here.</p>
+        <div className="cm-card">
+          <p className="cm-empty">Agents save notes with memory_remember and memory_handoff. Saved notes appear here.</p>
+        </div>
       ) : (
         <>
-          <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span>Project</span>
-              <select
-                aria-label="Project"
-                value={project}
-                onChange={(e) => setProject(e.target.value)}
-                className="rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-              >
-                {(projects ?? []).map((p) => (
-                  <option key={p.name} value={p.name} className="text-black">
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span>Kind</span>
-              <select
-                aria-label="Kind"
-                value={kind}
-                onChange={(e) => setKind(e.target.value)}
-                className="rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-              >
-                <option value="" className="text-black">
-                  All kinds
-                </option>
-                {kinds.map((k) => (
-                  <option key={k} value={k} className="text-black">
-                    {k}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <TextField value={draft} onChange={setDraft}>
-              <Label>Search</Label>
-              <Input autoComplete="off" spellCheck={false} />
-            </TextField>
+          <form onSubmit={apply} className="cm-bar">
+            <Pick label="Project" value={project} onChange={setProject} options={(projects ?? []).map((p) => ({ value: p.name, label: p.name }))} />
+            <Pick label="Kind" value={kind} onChange={setKind} options={kindOptions} />
+            <TextInput label="Search" value={draft} onChange={setDraft} />
             <Button type="submit">Apply</Button>
           </form>
 
-          <div role="tablist" aria-label="Memory views" className="flex gap-1">
-            {(["notes", "brief"] as const).map((t) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-                className={"rounded-md px-3 py-1.5 text-sm " + (tab === t ? "bg-[var(--foreground)] text-[var(--background)]" : "opacity-70 hover:opacity-100")}
-              >
-                {t === "notes" ? "Notes" : "Brief"}
-              </button>
-            ))}
-          </div>
+          <Seg label="Memory views" tabs value={tab} onChange={setTab} options={tabs} />
 
           {tab === "notes" ? (
             <>
-              <Table>
-                <Table.ScrollContainer>
-                  <Table.Content aria-label="Notes" className="min-w-[760px]">
-                    <Table.Header>
-                      <Table.Column>Kind</Table.Column>
-                      <Table.Column isRowHeader>Title</Table.Column>
-                      <Table.Column>Updated</Table.Column>
-                      <Table.Column>Source</Table.Column>
-                      <Table.Column>Status</Table.Column>
-                      <Table.Column>Actions</Table.Column>
-                    </Table.Header>
-                    <Table.Body items={notes ?? []} dependencies={[openId]}>
-                      {(n: MemNote) => (
-                        <NoteRow n={n} open={openId === n.id} onToggle={() => setOpenId(openId === n.id ? "" : n.id)} onRetract={() => setRetracting(n)} onHistory={() => void showHistory(n.key ?? "")} onConfirm={() => void confirm(n)} />
-                      )}
-                    </Table.Body>
-                  </Table.Content>
-                </Table.ScrollContainer>
-              </Table>
-              {notes !== null && notes.length === 0 ? <p className="text-sm opacity-70">Nothing matches.</p> : null}
+              <div className="cm-card">
+                <div className="cm-scroll">
+                  <table className="cm-tbl" aria-label="Notes">
+                    <thead>
+                      <tr>
+                        <th scope="col">Kind</th>
+                        <th scope="col">Title</th>
+                        <th scope="col">Updated</th>
+                        <th scope="col">Source</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" className="r">
+                          <span className="cm-sr">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(notes ?? []).map((n) => (
+                        <NoteRow key={n.id} n={n} open={openId === n.id} onToggle={() => setOpenId(openId === n.id ? "" : n.id)} onRetract={() => setRetracting(n)} onHistory={() => void showHistory(n.key ?? "")} onConfirm={() => void confirm(n)} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {notes !== null && notes.length === 0 ? <p className="cm-empty">Nothing matches.</p> : null}
+              </div>
               {hist ? (
-                <section aria-label={`History of ${hist.key}`} className="rounded-lg border border-current/20 px-3 py-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium">
+                <section className="cm-card" aria-label={`History of ${hist.key}`}>
+                  <div className="cm-cardh">
+                    <h2>
                       History of <span className="mono">{hist.key}</span>, newest first
-                    </p>
-                    <Button size="sm" variant="secondary" onPress={() => setHist(null)}>
+                    </h2>
+                    <Button size="sm" onClick={() => setHist(null)}>
                       Close
                     </Button>
                   </div>
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {hist.notes.map((h) => (
-                      <li key={h.id}>
-                        <Chip size="sm" variant="soft" color={h.status === "active" ? "success" : "default"}>
-                          {h.status}
-                        </Chip>{" "}
-                        {relativeTime(h.created_at)} · {h.body}
-                      </li>
-                    ))}
-                  </ul>
+                  {hist.notes.map((h) => (
+                    <div key={h.id} className="cm-rowline">
+                      <span className="k">{relativeTime(h.created_at)}</span>
+                      <span className="v">{h.body}</span>
+                      <Status kind={h.status === "active" ? "ok" : "idle"}>{word(h.status)}</Status>
+                    </div>
+                  ))}
                 </section>
               ) : null}
             </>
           ) : brief ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm">
-                version {brief.version} · {brief.generator} · ~{brief.tokens} tokens (estimate){brief.stale ? " · stale" : ""}
-              </p>
-              <p className="text-xs opacity-70">Briefs can summarize notes or reference omitted detail by index/page. Expand relevant references before relying on them; accounting is not proof of semantic completeness.</p>
-              <p className="text-sm opacity-70">
-                {brief.accounting.active} active = {brief.accounting.full} full + {brief.accounting.gist} gist + {brief.accounting.index} index + {brief.accounting.paged} paged
-              </p>
-              <pre className="mono max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-current/20 p-3 text-xs">{brief.body}</pre>
-            </div>
+            <section className="cm-card" aria-label="Brief">
+              <div className="cm-rowline">
+                <span className="k">Brief</span>
+                <span className="v">
+                  version {brief.version}, made by {brief.generator}, about {brief.tokens} tokens (estimate){" "}
+                  <Hint label="the brief" text="A brief can summarize notes or point to left-out detail by index or page. Open those references before you rely on them. The counts do not prove that the meaning is complete." />
+                </span>
+                <Status kind={brief.stale ? "warn" : "ok"}>{brief.stale ? "Stale" : "Current"}</Status>
+              </div>
+              <div className="cm-rowline">
+                <span className="k">Notes in it</span>
+                <span className="v">
+                  {brief.accounting.active} active = {brief.accounting.full} full + {brief.accounting.gist} gist + {brief.accounting.index} index + {brief.accounting.paged} paged
+                </span>
+                <span />
+              </div>
+              <div className="cm-body">
+                <pre className="cm-code tall" tabIndex={0} aria-label="Brief text">
+                  {brief.body}
+                </pre>
+              </div>
+            </section>
           ) : (
-            <p className="text-sm opacity-70">Loading the brief…</p>
+            <div className="cm-card">
+              <p className="cm-empty">Loading the brief</p>
+            </div>
           )}
         </>
       )}
 
       <Confirm
         open={retracting !== null}
-        title="Retract note"
-        body={retracting ? `Retract “${retracting.title}”? It leaves recall and the next brief. The note itself is kept.` : ""}
+        title="Retract this note?"
+        body={retracting ? `“${retracting.title}” leaves recall and the next brief. The note itself is kept.` : ""}
         confirmLabel="Retract note"
-        danger
         busy={busy}
         onClose={() => setRetracting(null)}
         onConfirm={() => void retract()}
       />
-    </div>
+    </>
   )
 }

@@ -1,39 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
-import { Button, Chip, Input, Label, TextField } from "@heroui/react"
-import { api, ApiError, type OAuthClient } from "../api"
+import { api, ApiError, type OAuthClient, type OAuthGrant } from "../api"
 import { parseScopes, relativeTime, scopeProblem } from "../format"
 import { Banner, type BannerStatus } from "../components/Banner"
-import { Confirm, Dialog } from "../components/Dialog"
+import { PlusIcon } from "../components/icons"
+import { Button, Confirm, CopyField, Dialog, Hint, Menu, PageHead, Scopes, Status, TextArea, TextInput } from "../kit"
 
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.")
 
 /** Splits a pasted list of web addresses (commas, spaces or new lines). */
 export const parseUris = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean)
-
-function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs opacity-70">{label}</span>
-      <div className="flex items-start gap-2">
-        <code className="mono block min-w-0 flex-1 break-all rounded-lg border border-current/30 p-2 text-sm" data-testid={secret ? "client-secret" : undefined}>
-          {value}
-        </code>
-        <Button size="sm" variant="secondary" onPress={() => void copy()}>
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 type Created = { name: string; id: string; secret: string }
 
@@ -66,42 +41,22 @@ function NewApp({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
 
   return (
     <Dialog open={open} title="New app" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form onSubmit={submit} className="cm-form">
         {error ? <Banner title={error} /> : null}
-        <TextField isRequired value={name} onChange={setName}>
-          <Label>Name</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="Gemini" />
-        </TextField>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Scopes (what the app may use)</span>
-          <textarea
-            value={scopes}
-            onChange={(e) => setScopes(e.target.value)}
-            rows={3}
-            spellCheck={false}
-            placeholder="hindsight/recall, hindsight/retain"
-            className="mono rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-          />
-          <span className="text-xs opacity-60">Same form as a token: server/tool, with * as a wildcard.</span>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Redirect addresses (optional now)</span>
-          <textarea
-            value={uris}
-            onChange={(e) => setUris(e.target.value)}
-            rows={2}
-            spellCheck={false}
-            placeholder="https://…"
-            className="mono rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-          />
-          <span className="text-xs opacity-60">The app shows its own address when you connect it. If you do not have it yet, leave this empty and add it later.</span>
-        </label>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isPending={busy}>
-            Create
+        <TextInput label="Name" value={name} onChange={setName} placeholder="Example: Gemini" required />
+        <TextArea label="Scopes" value={scopes} onChange={setScopes} placeholder="Example: hindsight/recall, hindsight/retain" hint="The same form as a token: server/tool, with * as a wildcard." />
+        <TextArea
+          label="Redirect addresses (optional now)"
+          value={uris}
+          onChange={setUris}
+          rows={2}
+          placeholder="Example: https://app.example.com/callback"
+          hint="The app shows its own address when you connect it. If you do not have it yet, leave this empty and add it later."
+        />
+        <div className="cm-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>
+            Create app
           </Button>
         </div>
       </form>
@@ -112,17 +67,24 @@ function NewApp({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
 function Reveal({ c, onClose }: { c: Created | null; onClose: () => void }) {
   const origin = window.location.origin
   return (
-    <Dialog open={c !== null} title={c ? `App ${c.name}` : "App"} onClose={onClose} footer={<Button onPress={onClose}>I have saved it</Button>}>
-      <div className="flex flex-col gap-3">
-        <Banner status="warning" title="The Client secret is shown only once.">
-          Cammut keeps only a hash. If you lose it, remove the app and make a new one.
-        </Banner>
-        <CopyField label="Client ID" value={c?.id ?? ""} />
-        <CopyField label="Client secret" value={c?.secret ?? ""} secret />
-        <CopyField label="MCP server address" value={`${origin}/mcp`} />
-        <CopyField label="Authorization URL (if asked)" value={`${origin}/oauth/authorize`} />
-        <CopyField label="Token URL (if asked)" value={`${origin}/oauth/token`} />
-      </div>
+    <Dialog
+      open={c !== null}
+      title={c ? `App ${c.name}` : "App"}
+      onClose={onClose}
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          I have saved it
+        </Button>
+      }
+    >
+      <Banner status="warning" title="The client secret is shown only once.">
+        Cammut keeps only a hash. If you lose it, remove the app and make a new one.
+      </Banner>
+      <CopyField label="Client ID" value={c?.id ?? ""} />
+      <CopyField label="Client secret" value={c?.secret ?? ""} testId="client-secret" />
+      <CopyField label="MCP server address" value={`${origin}/mcp`} />
+      <CopyField label="Authorization URL (if asked)" value={`${origin}/oauth/authorize`} />
+      <CopyField label="Token URL (if asked)" value={`${origin}/oauth/token`} />
     </Dialog>
   )
 }
@@ -150,23 +112,19 @@ function EditUris({ c, onClose, onDone }: { c: OAuthClient | null; onClose: () =
   }
   return (
     <Dialog open={c !== null} title={c ? `Redirect addresses of ${c.name}` : "Redirect addresses"} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <form onSubmit={save} className="cm-form">
         {error ? <Banner title={error} /> : null}
-        <textarea
+        <TextArea
+          label="Redirect addresses"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
           rows={4}
-          spellCheck={false}
-          aria-label="Redirect addresses"
-          placeholder="https://…"
-          className="mono rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
+          placeholder="Example: https://app.example.com/callback"
+          hint="One per line. An address must start with https:// and match what the app sends, character for character."
         />
-        <span className="text-xs opacity-60">One per line. An address must start with https:// and match what the app sends, character for character.</span>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isPending={busy}>
+        <div className="cm-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>
             Save
           </Button>
         </div>
@@ -183,6 +141,7 @@ export function Apps() {
   const [created, setCreated] = useState<Created | null>(null)
   const [editing, setEditing] = useState<OAuthClient | null>(null)
   const [removing, setRemoving] = useState<OAuthClient | null>(null)
+  const [ending, setEnding] = useState<{ app: OAuthClient; grant: OAuthGrant } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -212,82 +171,113 @@ export function Apps() {
     }
   }
 
-  async function disconnect(g: number) {
+  async function disconnect() {
+    if (!ending) return
+    setBusy(true)
     try {
-      await api.oauth.removeGrant(g)
+      await api.oauth.removeGrant(ending.grant.id)
       setNote({ status: "success", text: "Connection ended. The app has to be approved again to reconnect." })
     } catch (e) {
       setNote({ status: "danger", text: msg(e) })
+    } finally {
+      setBusy(false)
+      setEnding(null)
+      void load()
     }
-    void load()
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Apps</h1>
-          <p className="text-sm opacity-70">Apps that sign in with OAuth, such as the Gemini app. You approve each connection here and can end it any time.</p>
-        </div>
-        <Button onPress={() => setCreating(true)}>New app</Button>
-      </div>
+    <>
+      <PageHead
+        title="Apps"
+        line="AI apps connected to your tools and memory. You can end a connection any time."
+        action={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <PlusIcon />
+            New app
+          </Button>
+        }
+      />
 
       {error ? <Banner title={error} /> : null}
       {note ? <Banner status={note.status} title={note.text} /> : null}
 
       {rows?.map((c) => (
-        <section key={c.id} className="cm-glass flex flex-col gap-3 rounded-2xl p-4" aria-label={c.name}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold">{c.name}</h2>
-              <code className="mono text-xs opacity-70">{c.id}</code>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="secondary" onPress={() => setEditing(c)}>
-                Addresses
-              </Button>
-              <Button size="sm" variant="danger" onPress={() => setRemoving(c)}>
-                Remove
-              </Button>
-            </div>
+        <section key={c.id} className="cm-card" aria-label={c.name}>
+          <div className="cm-cardh">
+            <h2>
+              <span className="cm-tile" aria-hidden="true">
+                {c.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span>
+                <span>{c.name}</span>
+                <br />
+                <code className="mono cm-small cm-muted cm-plain">{c.id}</code>
+              </span>
+            </h2>
+            <Menu
+              name={c.name}
+              items={[
+                { label: "Edit addresses", onSelect: () => setEditing(c) },
+                { label: "Remove app", onSelect: () => setRemoving(c) },
+              ]}
+            />
           </div>
-          <div className="flex flex-wrap gap-1">
-            {c.scopes.map((s) => (
-              <Chip key={s} size="sm" variant="secondary">
-                {s}
-              </Chip>
-            ))}
+          <div className="cm-rowline">
+            <span className="k">May use</span>
+            <span className="v">
+              <Scopes list={c.scopes} />
+            </span>
+            <span />
           </div>
-          {c.redirect_uris.length === 0 ? (
-            <p className="text-xs opacity-70">No redirect address yet. Connect the app once; the error page names the address to add here.</p>
-          ) : (
-            <ul className="mono text-xs opacity-70">
-              {c.redirect_uris.map((u) => (
-                <li key={u} className="break-all">
-                  {u}
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="cm-rowline">
+            <span className="k">Redirect addresses</span>
+            <span className="v">
+              {c.redirect_uris.length === 0 ? (
+                <>
+                  <span className="cm-muted">None yet</span> <Hint label={`the redirect address of ${c.name}`} text="Connect the app once. Its error page names the address to add here." />
+                </>
+              ) : (
+                <ul className="mono cm-small">
+                  {c.redirect_uris.map((u) => (
+                    <li key={u}>{u}</li>
+                  ))}
+                </ul>
+              )}
+            </span>
+            <span />
+          </div>
           {c.grants.length === 0 ? (
-            <p className="text-sm opacity-70">Not connected yet.</p>
+            <div className="cm-rowline">
+              <span className="k">Connections</span>
+              <span className="v">
+                <Status kind="idle">Not connected</Status>
+              </span>
+              <span />
+            </div>
           ) : (
-            <ul className="flex flex-col gap-2">
-              {c.grants.map((g) => (
-                <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span>
-                    Connected {relativeTime(g.created_at)}, last used {relativeTime(g.last_used_at)}
+            c.grants.map((g, i) => (
+              <div key={g.id} className="cm-rowline">
+                <span className="k">{i === 0 ? "Connections" : ""}</span>
+                <span className="v">
+                  <Status kind="ok">Connected</Status>{" "}
+                  <span className="cm-muted cm-small">
+                    since {relativeTime(g.created_at)}, last used {relativeTime(g.last_used_at)}
                   </span>
-                  <Button size="sm" variant="secondary" onPress={() => void disconnect(g.id)}>
-                    Disconnect
-                  </Button>
-                </li>
-              ))}
-            </ul>
+                </span>
+                <Button size="sm" aria-label={`Disconnect ${c.name}`} onClick={() => setEnding({ app: c, grant: g })}>
+                  Disconnect
+                </Button>
+              </div>
+            ))
           )}
         </section>
       ))}
-      {rows !== null && rows.length === 0 ? <p className="text-sm opacity-70">No apps yet.</p> : null}
+      {rows !== null && rows.length === 0 ? (
+        <div className="cm-card">
+          <p className="cm-empty">Add your first app with New app.</p>
+        </div>
+      ) : null}
 
       <NewApp
         open={creating}
@@ -310,14 +300,22 @@ export function Apps() {
       />
       <Confirm
         open={removing !== null}
-        title="Remove app"
-        body={removing ? `Remove ${removing.name}? It is disconnected and every token it holds stops working at once.` : ""}
-        confirmLabel="Remove"
-        danger
+        title={removing ? `Remove ${removing.name}?` : "Remove app"}
+        body="It is disconnected, and every token it holds stops working at once."
+        confirmLabel="Remove app"
         busy={busy}
         onClose={() => setRemoving(null)}
         onConfirm={() => void remove()}
       />
-    </div>
+      <Confirm
+        open={ending !== null}
+        title={ending ? `Disconnect ${ending.app.name}?` : "Disconnect"}
+        body="The app can no longer use your tools or memory until you approve it again."
+        confirmLabel="Disconnect"
+        busy={busy}
+        onClose={() => setEnding(null)}
+        onConfirm={() => void disconnect()}
+      />
+    </>
   )
 }

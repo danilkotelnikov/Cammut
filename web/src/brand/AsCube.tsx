@@ -36,6 +36,23 @@ export function AsCube({ size = 40, variant = "mono", title }: { size?: number; 
   )
 }
 
+// The same cube as the MCP sign-in page (edge/src/ui.ts): it starts with the letters on the right face and turns to end on the left face.
+const R_LETTERS =
+  "M140.61 202.62L151.82 144.34L162.29 138.30L173.51 183.63L164.53 188.81L161.92 178.23L152.20 183.84L149.58 197.44ZM157.06 158.59L160.05 170.68L154.07 174.13ZM179.49 128.37L206.40 112.83L212.39 116.29L212.39 119.74L188.46 133.55L188.46 143.91L212.39 130.10L212.39 161.18L185.47 176.72L179.49 173.27L179.49 169.81L203.41 156.00L203.41 145.64L179.49 159.45Z"
+
+export function TurningCube({ size = 56 }: { size?: number }) {
+  return (
+    <span className="cm-cube" style={{ width: size, height: size }} role="img" aria-label="Arc Science">
+      <svg className="fl" viewBox="0 0 256 256" aria-hidden="true">
+        <path fillRule="evenodd" d={TOP + LEFT + LETTERS + RIGHT} />
+      </svg>
+      <svg className="fr" viewBox="0 0 256 256" aria-hidden="true">
+        <path fillRule="evenodd" d={TOP + LEFT + RIGHT + R_LETTERS} />
+      </svg>
+    </span>
+  )
+}
+
 export function Wordmark({ size = 40, colour = false }: { size?: number; colour?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5" style={{ color: "var(--logo-ink)" }}>
