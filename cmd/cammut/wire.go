@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"cammut/internal/admin"
 	"cammut/internal/archive"
 	"cammut/internal/auth"
+	"cammut/internal/llm"
 	"cammut/internal/memory"
 	"cammut/internal/oauth"
 	"cammut/internal/service"
@@ -31,17 +33,44 @@ type adminParts struct {
 	alert      func() (admin.ArchiveAlerts, error) // set by serve once the archive store exists; nil leaves the route off
 	siteOrigin string                              // -site-origin, passed to both console listeners
 	oauth      *oauth.Service                      // one service for both console listeners (and the public OAuth endpoints)
+	llm        *llmParts                           // set by serve once the LLM gateway is built; nil leaves the console routes off
 }
 
-// backfillPolicies runs the one-time secret-policy backfill. Without it every existing secret stays at purpose
-// "other" and every MCP bearer fails closed.
-func backfillPolicies(p *adminParts, log *slog.Logger) {
-	res, err := p.svc.BackfillSecretPolicies()
-	if err != nil {
-		log.Error("secret policy backfill failed: stored secrets keep purpose \"other\" and are not sent anywhere until you set a policy with `cammut admin secret policy`", "err", err.Error())
+// llmParts is the LLM gateway's registry and client.
+type llmParts struct {
+	reg    *llm.Registry
+	client *llm.Client
+}
+
+// llmConfig is the console's view of the LLM gateway; nil while the gateway is off.
+func (p *adminParts) llmConfig() *admin.LLMConfig {
+	if p.llm == nil {
+		return nil
+	}
+	return &admin.LLMConfig{Reg: p.llm.reg, Client: p.llm.client}
+}
+
+// buildLLM seeds the registry, runs the one-time secret-policy backfill (after seeding, so provider keys get their
+// policy), and starts the client. Provider keys are read from the vault per attempt, for the exact provider host.
+func buildLLM(st *store.Store, p *adminParts, log *slog.Logger, listenAddrs ...string) (*llmParts, error) {
+	reg := llm.NewRegistry(st.DB())
+	// The backfill must not depend on the gateway starting: without it every existing secret stays at purpose
+	// "other" and every MCP bearer fails closed. It runs even when seeding failed (and says so).
+	seedErr := reg.Seed(context.Background())
+	res, berr := p.svc.BackfillSecretPolicies()
+	if berr != nil {
+		log.Error("secret policy backfill failed: stored secrets keep purpose \"other\" and are not sent anywhere until you set a policy with `cammut admin secret policy`", "err", berr.Error())
 	} else if res.Ran {
 		log.Info("secret policy backfill done: each secret may be sent only for its purpose to its hosts; tighten with `cammut admin secret policy`", "assigned", res.Assigned, "quarantined", res.Quarantined)
 	}
+	if seedErr != nil {
+		return nil, fmt.Errorf("seed: %w", seedErr)
+	}
+	cl, err := llm.NewClient(llm.Options{Registry: reg, SecretFor: vaultSecretFor(p.vault), Self: selfOrigins(listenAddrs...)})
+	if err != nil {
+		return nil, err
+	}
+	return &llmParts{reg: reg, client: cl}, nil
 }
 
 func buildAdmin(st *store.Store, mgr *upstream.Manager, keyPath string) (*adminParts, error) {
@@ -119,7 +148,7 @@ func privateOrigins(addr string) []string {
 func privateHandler(p *adminParts, addr string, log *slog.Logger) http.Handler {
 	api := admin.New(admin.Config{
 		Auth: p.auth, Svc: p.svc, Throttle: auth.NewThrottle(nil), Origins: privateOrigins(addr), SiteOrigin: p.siteOrigin,
-		Private: true, LoginEnabled: true, Memory: p.mem, OAuth: p.oauth, ArchiveAlerts: p.alert, Log: log,
+		Private: true, LoginEnabled: true, Memory: p.mem, OAuth: p.oauth, ArchiveAlerts: p.alert, LLM: p.llmConfig(), Log: log,
 	})
 	// Every peer of this listener is loopback, so a forwarded-for header here is set by the client itself:
 	// believing it would hand any local process a fresh login allowance per request and forge the audit address.

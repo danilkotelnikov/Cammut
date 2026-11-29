@@ -90,6 +90,94 @@ export type MemStatus = {
   delivery?: MemDelivery
 }
 export type ArchiveAlerts = { segments: number; recipient_changes: number; replica_last_run_at: string | null; replica_stale: boolean; unreplicated: number }
+export type LLMPreset = {
+  id: string
+  label: string
+  kind: "openai" | "anthropic"
+  base_url: string
+  secret_name: string
+  key_prefix: string
+  rpm: number
+  max_concurrent: number
+  notes: string
+}
+export type LLMProfile = { max_tokens_param?: string; drop_sampling?: boolean; reasoning_effort_floor?: string; strip_reasoning_effort?: boolean }
+export type LLMProvider = {
+  id: string
+  label: string
+  kind: "openai" | "anthropic"
+  preset: string
+  base_url: string
+  host: string
+  secret_name: string
+  secret_set: boolean
+  key_policy_ok: boolean
+  enabled: boolean
+  allow_private: boolean
+  rpm: number
+  max_concurrent: number
+  profile: LLMProfile
+  models: number
+  models_enabled: number
+}
+export type LLMQual = { capability: string; pass: boolean; detail: string; at: string }
+export type LLMModel = {
+  provider: string
+  model: string
+  label: string
+  context: number
+  price_in_usd_per_m: number | null
+  price_out_usd_per_m: number | null
+  enabled: boolean
+  available: boolean
+  source: string
+  quals: LLMQual[]
+  ready: Record<string, boolean>
+}
+export type LLMRole = {
+  role: string
+  chain: string[]
+  max_concurrent: number
+  rpm: number
+  daily_budget_usd: number
+  default_max_tokens: number
+  max_output_tokens: number
+  replay: boolean
+  spent_today_usd: number
+  reserved_usd: number
+  needs: string[] | null
+  unqualified: string[]
+}
+export type LLMUsage = {
+  totals: Record<string, { calls: number; ok: number; tokens_in: number; tokens_out: number; usage_unknown: number; cost_micro: number }>
+  budgets: Record<string, { budget_micro: number; committed_micro: number; reserved_micro: number }>
+  rows: { id: number; ts: string; role: string; provider: string; model: string; ok: boolean; outcome: string; err_kind: string; ms: number; translated: boolean; tokens_in: number | null; tokens_out: number | null; cost_micro: number | null; caller: string }[]
+}
+export type LLMTestResult = { ok: boolean; ms: number; provider: string; model: string; tokens_in: number | null; tokens_out: number | null; error: string }
+export type LLMQualState = { state: "none" | "running" | "done"; results: { capability: string; pass: boolean; detail: string; ms: number }[] }
+export type LLMProviderIn = {
+  id: string
+  label?: string
+  kind?: string
+  preset?: string
+  base_url: string
+  secret_name?: string
+  allow_private?: boolean
+  rpm?: number
+  max_concurrent?: number
+  key?: string
+  confirm_host: string
+}
+export type LLMRoleIn = {
+  chain: string[]
+  max_concurrent: number
+  rpm: number
+  daily_budget_usd: number
+  default_max_tokens: number
+  max_output_tokens: number
+  replay: boolean
+  force?: boolean
+}
 export type AuditQuery = { upstream?: string; tool?: string; ok?: "" | "true" | "false"; token?: string; limit?: number; offset?: number }
 
 let onUnauthorized: () => void = () => {}
@@ -168,6 +256,26 @@ export const api = {
     put: (name: string, value: string, policy?: SecretPolicy) => request<void>("PUT", `/secrets/${enc(name)}`, { value, ...policy }),
     setPolicy: (name: string, policy: SecretPolicy, confirm: string) => request<void>("PUT", `/secrets/${enc(name)}/policy`, { ...policy, confirm }),
     remove: (name: string) => request<void>("DELETE", `/secrets/${enc(name)}`),
+  },
+  llm: {
+    presets: () => request<LLMPreset[]>("GET", "/llm/presets"),
+    providers: () => request<LLMProvider[]>("GET", "/llm/providers"),
+    addProvider: (p: LLMProviderIn) => request<LLMProvider>("POST", "/llm/providers", p),
+    patchProvider: (id: string, p: Partial<{ enabled: boolean; rpm: number; max_concurrent: number; label: string; base_url: string; confirm_host: string }>) =>
+      request<void>("PATCH", `/llm/providers/${enc(id)}`, p),
+    removeProvider: (id: string) => request<void>("DELETE", `/llm/providers/${enc(id)}`),
+    discover: (id: string) => request<{ found: number; added: number; skipped: number; truncated: boolean; error: string }>("POST", `/llm/providers/${enc(id)}/discover`),
+    models: () => request<LLMModel[]>("GET", "/llm/models"),
+    addModel: (m: { provider: string; model: string; enabled?: boolean; price?: { in: number | null; out: number | null } }) => request<void>("POST", "/llm/models", m),
+    patchModel: (provider: string, model: string, p: { enabled?: boolean; price?: { in: number | null; out: number | null } }) =>
+      request<void>("PATCH", `/llm/models/${enc(provider)}/${model.split("/").map(enc).join("/")}`, p),
+    roles: () => request<LLMRole[]>("GET", "/llm/roles"),
+    putRole: (role: string, r: LLMRoleIn) => request<void>("PUT", `/llm/roles/${enc(role)}`, r),
+    removeRole: (role: string) => request<void>("DELETE", `/llm/roles/${enc(role)}`),
+    test: (provider: string, model: string) => request<LLMTestResult>("POST", "/llm/test", { provider, model }),
+    qualify: (provider: string, model: string) => request<{ state: string }>("POST", "/llm/qualify", { provider, model }),
+    qualifyState: (provider: string, model: string) => request<LLMQualState>("GET", `/llm/qualify?provider=${enc(provider)}&model=${enc(model)}`),
+    usage: (days: number) => request<LLMUsage>("GET", `/llm/usage?days=${days}&limit=30`),
   },
   memory: {
     projects: () => request<MemProject[]>("GET", "/memory/projects"),

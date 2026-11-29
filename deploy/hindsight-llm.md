@@ -4,15 +4,31 @@
 
 ## USER STEPS (paste-ready)
 
-**1. Copy the script to the VDS and install it** (PowerShell on the PC, in the repo folder, then the VDS shell):
+There is one memory server: the host behind the memory tunnel (local port 8888). Its layout is `/opt/memory/compose.yaml`, project `memory`, container `memory-hindsight-1`, env file `/root/private/memory.env` (bearer `HINDSIGHT_API_TENANT_API_KEY`). The old `shared-memory-pilot` copy was migrated and deleted on 3 November 2026; its backup is `/root/old-memory-backup-20261103/` on the memory server.
+
+**1. Install and switch from the PC in one step** (interactive provider/model selector if `-Provider` is omitted; auto-detects host, SSH key, and proxy from the running `:8888` memory tunnel):
 
 ```powershell
-scp -i ~/.ssh/your_key deploy\hindsight-llm root@your-server:/tmp/hindsight-llm
-ssh -i ~/.ssh/your_key root@your-server
+powershell -ExecutionPolicy Bypass -File ".\deploy\user-steps\03-memory-model.ps1"
 ```
 
+**1b. Use your Antigravity subscription quota (`agy.exe`, e.g. `gemini-3.8-flash-medium`) with zero GCP/API billing:**
+
+Start the local OpenAI-compatible bridge and reverse SSH tunnel in one PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ".\deploy\user-steps\05-agy-bridge.ps1" -Model gemini-3.8-flash-medium
+```
+
+Then switch Hindsight to `--preset agy` in a second PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ".\deploy\user-steps\03-memory-model.ps1" -Provider agy -Model gemini-3.8-flash-medium
+```
+
+On the memory server, `hindsight-llm` is then a wrapper around `/usr/local/lib/hindsight-llm.py` that exports `HLLM_COMPOSE_DIR=/opt/memory HLLM_COMPOSE_FILES=compose.yaml HLLM_SHARED_ENV=/root/private/memory.env HLLM_BEARER_VAR=HINDSIGHT_API_TENANT_API_KEY HLLM_PROJECT=memory HLLM_CONTAINER=memory-hindsight-1`:
+
 ```bash
-install -m 0755 /tmp/hindsight-llm /usr/local/bin/hindsight-llm && rm /tmp/hindsight-llm
 hindsight-llm show          # current settings, key shown only as "set (length N)"
 hindsight-llm presets
 ```
@@ -32,13 +48,37 @@ read -rs KEY; printf %s "$KEY" | hindsight-llm set --provider openai --base-url 
 read -rs KEY; printf %s "$KEY" | hindsight-llm set --preset openrouter --model openai/gpt-4o-mini --key-stdin --yes; unset KEY
 ```
 
-**4. Switch to Anthropic:**
+**4. Switch to Anthropic (Claude Haiku 5.5, the cheapest current Claude) or to Google (Gemini 3.5 Flash-Lite):**
 
 ```bash
-read -rs KEY; printf %s "$KEY" | hindsight-llm set --preset anthropic --model claude-haiku-4-5 --key-stdin --yes; unset KEY
+read -rs KEY; printf %s "$KEY" | hindsight-llm set --preset anthropic --model claude-haiku-5-5 --key-stdin --yes; unset KEY
+read -rs KEY; printf %s "$KEY" | hindsight-llm set --preset gemini --model gemini-3.5-flash-lite --key-stdin --yes; unset KEY
 ```
 
-**5. Test (probe + scratch-bank round trip, changes nothing), history, rollback:**
+The Google key is a Gemini API key from Google AI Studio (create it in the Google Cloud project that holds the billing). A Vertex AI key does not fit: the `vertexai` provider needs a service account, which this tool does not set.
+
+**4b. Or bill Google Cloud credit through Vertex AI** (no API key; a service-account file instead). From the PC, one script does the Google Cloud part, copies the file and switches:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ".\deploy\user-steps\03-memory-model.ps1" -Provider vertex
+```
+
+By hand on the VDS, with the file already at `/root/private/vertex-sa.json`:
+
+```bash
+hindsight-llm set --preset vertexai --model gemini-3.5-flash-lite --vertex-project <your-gcp-project-id> --vertex-region global --vertex-sa-file /root/private/vertex-sa.json --yes
+```
+
+The override mounts the file read-only at `/run/secrets/vertex-sa.json` and sets `HINDSIGHT_API_LLM_VERTEXAI_*`. The tool makes the file mode 0644 so the container user can read it; `/root/private` (0700) still guards it on the host.
+
+**5. Resume the work that failed while the old provider had no credit** (dry run first; run it again a few minutes later to catch stragglers):
+
+```bash
+hindsight-llm resume          # counts failed notes and summaries whose error was an empty credit balance
+hindsight-llm resume --yes    # re-queues each of them
+```
+
+**6. Test (probe + scratch-bank round trip, changes nothing), history, rollback:**
 
 ```bash
 hindsight-llm test
@@ -54,9 +94,10 @@ Drop `--yes` from any `set` to see the plan first. A key can also come from a fi
 | Command | What it does |
 |---|---|
 | `show` | Provider, base URL, model, timeout, concurrency, retries from the running container (`docker inspect`; falls back to `docker compose config` when it is not running). Key only as `set (length N)`. Lists per-operation overrides (`HINDSIGHT_API_RETAIN_LLM_*` etc.) and other `HINDSIGHT_API_*LLM*` variable names (values hidden). |
-| `presets` | `general-compute`, `openai`, `anthropic`, `openrouter` (provider `openai` + OpenRouter URL), `deepseek`, `groq`, `custom`. The model of a preset is only a suggestion: pass `--model`. `custom` needs `--provider`, `--model` and `--base-url`. |
+| `presets` | `general-compute`, `openai`, `anthropic`, `gemini`, `openrouter` (provider `openai` + OpenRouter URL), `deepseek`, `groq`, `custom`. The model of a preset is only a suggestion: pass `--model`. `custom` needs `--provider`, `--model` and `--base-url`. |
 | `set ...` | Dry run unless `--yes`. Needs exactly one of `--key-stdin`, `--key-file PATH`, `--keep-key` (reuses `/root/private/hindsight-llm.env`, else the key of the running container). Unset `--timeout/--max-concurrent/--max-retries` keep the current values (defaults 120 / 2 / 1). `--base-url ""` (or a preset without a URL) means the provider's own default. |
 | `test` | Probe plus scratch-bank round trip; changes nothing. |
+| `resume [--yes]` | Lists failed operations of the bank (leaf operations only) whose error shows an empty credit balance (HTTP 402, `insufficient_credits`). With `--yes` it re-queues each one through `POST .../operations/{id}/retry`. Other failures are left alone. Exit 1 if a re-queue fails. |
 | `rollback [--to STAMP]` | Restores a snapshot (default: the newest). It first snapshots the current state, so running `rollback` again undoes the rollback. |
 | `history` | Snapshots: stamp, provider, model, base URL host of the state **before** that change. No keys. |
 
@@ -86,7 +127,7 @@ Exit codes: 0 ok, 1 failed and rolled back (or `test` failed), 2 bad input, 3 re
 - **The probe is off by default in Hindsight** (`HINDSIGHT_API_ENABLE_BANK_LLM_HEALTH`, default false; HTTP 404 when off). A 404, 405 or 501 is reported and skipped; the scratch-bank round trip is the proof. To make the probe active, add `HINDSIGHT_API_ENABLE_BANK_LLM_HEALTH: "true"` to the hindsight environment in `compose.4gb.yaml`.
 - Per-operation overrides (`HINDSIGHT_API_RETAIN_LLM_*`, `REFLECT`, `CONSOLIDATION`, `MENTAL_MODEL_REFRESH`) win over `HINDSIGHT_API_LLM_*`. The tool warns when the running container has any; it does not touch them.
 - Existing memories keep their embeddings; only fact extraction, consolidation and reflect change. A weaker model gives weaker facts for what is retained from now on.
-- `vertexai`, `bedrock` and OAuth providers need variables this tool does not set; use `--provider-unlisted` only if you add those to the compose files yourself.
+- `vertexai` works with `--vertex-project`, `--vertex-region` (default `global`) and `--vertex-sa-file`. `bedrock` and OAuth providers need variables this tool does not set.
 
 ## Environment overrides (tests and non-default layouts)
 

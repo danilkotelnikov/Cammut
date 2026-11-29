@@ -42,11 +42,13 @@ type Config struct {
 	Memory        *memory.Service               // nil leaves the /api/v1/memory routes unmounted
 	OAuth         *oauth.Service                // nil leaves the /api/v1/oauth routes unmounted
 	ArchiveAlerts func() (ArchiveAlerts, error) // nil leaves /api/v1/archive/alerts unmounted
+	LLM           *LLMConfig                    // nil leaves the /api/v1/llm routes unmounted
 	Log           *slog.Logger
 }
 
 type handler struct {
 	c   Config
+	llm *llmState
 }
 
 func New(c Config) http.Handler {
@@ -85,6 +87,9 @@ func New(c Config) http.Handler {
 	}
 	if c.ArchiveAlerts != nil {
 		mux.HandleFunc("GET /api/v1/archive/alerts", h.authed(h.archiveAlerts))
+	}
+	if c.LLM != nil {
+		h.registerLLM(mux)
 	}
 	h.registerGitHub(mux)
 	return mux

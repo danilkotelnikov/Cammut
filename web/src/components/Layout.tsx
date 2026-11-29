@@ -12,6 +12,7 @@ const links: { to: string; label: string; icon: ReactNode }[] = [
   { to: "/tokens", label: "Tokens", icon: <KeyIcon /> },
   { to: "/memory", label: "Memory", icon: <MemoryIcon /> },
   { to: "/apps", label: "Apps", icon: <AppsIcon /> },
+  { to: "/llm", label: "LLM", icon: <ShuffleIcon /> },
   { to: "/agent-setup", label: "Agent setup", icon: <PlugIcon /> },
   { to: "/audit", label: "Audit", icon: <ListIcon /> },
 ]

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """hindsight-llm: switch the LLM behind the Hindsight memory service. See deploy/hindsight-llm.md.
 
-  show | presets | history | test | rollback [--to STAMP]
+  show | presets | history | test | rollback [--to STAMP] | resume [--yes]
   set --provider P --model M [--base-url URL] [--preset NAME] [--timeout S] [--max-concurrent N] [--max-retries N]
       (--key-stdin | --key-file PATH | --keep-key) [--yes] [--allow-insecure-url] [--provider-unlisted]
+  set --provider vertexai --model M --vertex-project P [--vertex-region R] --vertex-sa-file PATH [--yes]
+      (Google Cloud billing: a service-account JSON file on the VDS, mounted read-only into the container; no API key)
 
 Standard library only. Hindsight reads its LLM only from environment variables, so a switch writes a compose override
 (compose.llm.yaml) plus a 0600 key file, recreates ONLY the hindsight service, runs a canary and rolls back on any failure.
@@ -39,6 +41,8 @@ API = E('HLLM_API', 'http://127.0.0.1:8888')
 BANK = E('HLLM_BANK', 'default')
 PROJECT = E('HLLM_PROJECT', 'shared-memory-pilot')
 CTR = E('HLLM_CONTAINER', 'shared-memory-pilot-hindsight-1')
+BASE_FILES = (E('HLLM_COMPOSE_FILES') or 'compose.yaml compose.4gb.yaml').split()   # /opt/memory has compose.yaml only
+BEARER_VAR = E('HLLM_BEARER_VAR', 'HINDSIGHT_API_KEY')   # /root/private/memory.env names it HINDSIGHT_API_TENANT_API_KEY
 WAIT = int(E('HLLM_HEALTH_WAIT', '180'))
 POLL = float(E('HLLM_POLL', '3'))
 
@@ -47,9 +51,12 @@ V = lambda n: 'HINDSIGHT_API_LLM_' + n
 KNOWN = {'openai', 'openai-responses', 'anthropic', 'gemini', 'groq', 'ollama', 'ollama-cloud', 'lmstudio', 'minimax',
          'deepseek', 'zai', 'atlas', 'opencode-go', 'vertexai', 'openrouter', 'requesty', 'volcano', 'litellm'}
 PRESETS = {  # model is a suggestion: always pass --model to choose
+    'agy': dict(provider='openai', base_url='http://host.docker.internal:18889/v1', model='gemini-3.8-flash-medium'),
     'general-compute': dict(provider='openai', base_url='https://api.generalcompute.com/v1', model='minimax-m2.7'),
     'openai': dict(provider='openai', base_url='https://api.openai.com/v1', model='gpt-4o-mini'),
-    'anthropic': dict(provider='anthropic', base_url='', model='claude-haiku-4-5'),
+    'anthropic': dict(provider='anthropic', base_url='', model='claude-haiku-5-5'),
+    'gemini': dict(provider='gemini', base_url='', model='gemini-3.5-flash-lite'),   # Gemini API key (AI Studio)
+    'vertexai': dict(provider='vertexai', base_url='', model='gemini-3.5-flash-lite'),   # Google Cloud billing; --vertex-* options
     'openrouter': dict(provider='openai', base_url='https://openrouter.ai/api/v1', model='openai/gpt-4o-mini'),
     'deepseek': dict(provider='deepseek', base_url='', model='deepseek-chat'),
     'groq': dict(provider='groq', base_url='', model='openai/gpt-oss-20b'),
@@ -58,6 +65,9 @@ PRESETS = {  # model is a suggestion: always pass --model to choose
 FIELDS = [('provider', 'PROVIDER'), ('base_url', 'BASE_URL'), ('model', 'MODEL'), ('timeout', 'TIMEOUT'),
           ('max_concurrent', 'MAX_CONCURRENT'), ('max_retries', 'MAX_RETRIES')]
 DEFAULTS = dict(timeout='120', max_concurrent='2', max_retries='1')
+VERTEX = [('vertex_project', 'VERTEXAI_PROJECT_ID'), ('vertex_region', 'VERTEXAI_REGION'), ('vertex_sa', 'VERTEXAI_SERVICE_ACCOUNT_KEY')]
+SA_IN = '/run/secrets/vertex-sa.json'           # where the container sees the service-account file
+NOKEY = 'vertexai-uses-service-account'          # ponytail: placeholder key keeps one key path; vertexai ignores it
 PEROP = re.compile(r'HINDSIGHT_API_(RETAIN|REFLECT|CONSOLIDATION|MENTAL_MODEL_REFRESH)_LLM_')
 SENTENCE = 'Canary note: the synthetic project Quokka keeps its build cache on a server named Marigold.'
 QUESTION = 'Which server keeps the build cache for project Quokka?'
@@ -192,7 +202,7 @@ def run(argv, inp=None, cwd=None, timeout=900):
 
 def compose(*args):
     argv = DOCKER + ['compose', '-p', PROJECT]
-    for f in ['compose.yaml', 'compose.4gb.yaml'] + (['compose.llm.yaml'] if os.path.exists(OVERRIDE) else []):
+    for f in BASE_FILES + (['compose.llm.yaml'] if os.path.exists(OVERRIDE) else []):
         argv += ['-f', f]
     for e in [SHARED_ENV] + ([LLM_ENV] if os.path.exists(LLM_ENV) else []):
         argv += ['--env-file', e]
@@ -200,7 +210,7 @@ def compose(*args):
 
 
 def compose_cmdline():
-    return ('docker compose -p ' + PROJECT + ' -f compose.yaml -f compose.4gb.yaml -f compose.llm.yaml --env-file ' + SHARED_ENV
+    return ('docker compose -p ' + PROJECT + ''.join(' -f ' + f for f in BASE_FILES) + ' -f compose.llm.yaml --env-file ' + SHARED_ENV
             + ' --env-file ' + LLM_ENV + ' up -d --no-deps hindsight')
 
 
@@ -361,13 +371,34 @@ def resolve(a, cur):
         say('WARNING: provider is not in the known list; the canary decides whether it works', err=True)
     check_url(base, a.allow_insecure_url)
     c = cur or {}
-    return dict(provider=provider, base_url=base, model=model,
+    vx = {}
+    if provider == 'vertexai':
+        if not (a.vertex_project and a.vertex_sa_file):
+            raise Bad('provider vertexai needs --vertex-project and --vertex-sa-file')
+        if not re.fullmatch(r'[a-z][a-z0-9-]{4,29}', a.vertex_project):
+            raise Bad('--vertex-project: not a Google Cloud project id')
+        if not re.fullmatch(r'[a-z0-9-]{2,32}', a.vertex_region or 'global'):
+            raise Bad('--vertex-region: only a-z, 0-9 and -')
+        sa = a.vertex_sa_file[2:] if a.vertex_sa_file[1:2] == ':' else a.vertex_sa_file   # tests run with C:/ paths
+        if not (os.path.isabs(a.vertex_sa_file) and sa.endswith('.json') and os.path.isfile(a.vertex_sa_file)
+                and re.fullmatch(r'/[A-Za-z0-9._/-]+', sa)):
+            raise Bad('--vertex-sa-file: must be an existing absolute .json path on this machine')
+        vx = dict(vertex_project=a.vertex_project, vertex_region=a.vertex_region or 'global', vertex_sa=SA_IN, sa_host=a.vertex_sa_file)
+    elif a.vertex_project or a.vertex_sa_file or a.vertex_region:
+        raise Bad('--vertex-* options need --provider vertexai')
+    return dict(vx, provider=provider, base_url=base, model=model,
                 timeout=int_arg('timeout', a.timeout, 1, 3600, c.get(V('TIMEOUT')) or DEFAULTS['timeout']),
                 max_concurrent=int_arg('max-concurrent', a.max_concurrent, 1, 64, c.get(V('MAX_CONCURRENT')) or DEFAULTS['max_concurrent']),
                 max_retries=int_arg('max-retries', a.max_retries, 0, 10, c.get(V('MAX_RETRIES')) or DEFAULTS['max_retries']))
 
 
-def read_key(a, cur):
+def read_key(a, cur, provider=''):
+    if provider == 'vertexai':
+        if a.key_stdin or a.key_file:
+            raise Bad('provider vertexai uses --vertex-sa-file, not a key')
+        return NOKEY
+    if not (a.key_stdin or a.key_file or a.keep_key):
+        raise Bad('one of --key-stdin, --key-file or --keep-key is required')
     if a.keep_key:
         k = None
         m = re.fullmatch(rf"{KEYVAR}='(.*)'", dotenv_raw(LLM_ENV))
@@ -403,8 +434,11 @@ def override_text(s):
     rows = [(V('PROVIDER'), s['provider']), (V('BASE_URL'), s['base_url']), (V('MODEL'), s['model']),
             (V('API_KEY'), '${%s:?missing /root/private/hindsight-llm.env}' % KEYVAR), (V('MAX_CONCURRENT'), s['max_concurrent']),
             (V('TIMEOUT'), s['timeout']), (V('MAX_RETRIES'), s['max_retries'])]
+    rows += [(V(v), s[n]) for n, v in VERTEX if s.get(n)]
+    vol = f'    volumes:\n      - "{s["sa_host"]}:{SA_IN}:ro"\n' if s.get('sa_host') else ''
+    hosts = '    extra_hosts:\n      - "host.docker.internal:host-gateway"\n' if host_of(s['base_url']) == 'host.docker.internal' else ''
     return ('# Generated by hindsight-llm. Do not edit by hand: use hindsight-llm set / rollback.\n'
-            'services:\n  hindsight:\n    environment:\n' + ''.join(f'      {k}: "{v}"\n' for k, v in rows))
+            'services:\n  hindsight:\n    environment:\n' + ''.join(f'      {k}: "{v}"\n' for k, v in rows) + vol + hosts)
 
 
 def envfile_text(k):
@@ -472,12 +506,12 @@ def loud_rollback_failure(d, why):
 # ---------- commands ----------
 def preflight(need_files=True):
     global BEARER
-    for f in ('compose.yaml', 'compose.4gb.yaml'):
+    for f in BASE_FILES:
         if not os.path.isfile(f'{COMPOSE_DIR}/{f}'):
             raise Refuse(f'{COMPOSE_DIR}/{f} not found')
-    BEARER = dotenv(SHARED_ENV).get('HINDSIGHT_API_KEY', '')
+    BEARER = dotenv(SHARED_ENV).get(BEARER_VAR, '')
     if not BEARER:
-        raise Refuse(f'HINDSIGHT_API_KEY not found in {SHARED_ENV}: the canary cannot authenticate')
+        raise Refuse(f'{BEARER_VAR} not found in {SHARED_ENV}: the canary cannot authenticate')
     SECRETS.add(BEARER)
 
 
@@ -531,6 +565,48 @@ def cmd_test(a):
     return 0
 
 
+CREDIT = re.compile(r'\b402\b|insufficient_credits|credit balance', re.I)
+
+
+def cmd_resume(a):
+    """re-queue failed leaf operations whose error was an empty LLM credit balance; dry run unless --yes"""
+    preflight(need_files=False)
+    try:
+        return _resume(a)
+    except Fail as e:
+        say('RESUME FAILED: ' + str(e), err=True)
+        log(cmd='resume', outcome='failed', why=e)
+        return 1
+
+
+def _resume(a):
+    wait_health()
+    found, offset = [], 0
+    for _ in range(500):   # the server may cap the page below the asked limit, so page by what came back
+        st, js = http('GET', f'/v1/default/banks/{BANK}/operations?status=failed&exclude_parents=true&limit=100&offset={offset}')
+        if st != 200 or not isinstance(js, dict):
+            raise Fail(f'listing failed operations returned status {st}')
+        ops = js.get('operations') or []
+        found += [o for o in ops if CREDIT.search(o.get('error_message') or '')]
+        offset += len(ops)
+        if not ops or offset >= (js.get('total') or 0):
+            break
+    kinds = {}
+    for o in found:
+        kinds[o.get('operation_type')] = kinds.get(o.get('operation_type'), 0) + 1
+    say(f'{len(found)} failed operation(s) from an empty credit balance: ' + (', '.join(f'{k} {n}' for k, n in sorted(kinds.items())) or 'none'))
+    if not a.yes:
+        say('dry run: add --yes to re-queue them')
+        return 0
+    bad = 0
+    for o in found:
+        st, _ = http('POST', f"/v1/default/banks/{BANK}/operations/{o['id']}/retry")
+        bad += st != 200
+    say(f're-queued {len(found) - bad}, failed to re-queue {bad}; run again in a few minutes to catch any that fail once more')
+    log(cmd='resume', outcome='ok' if not bad else 'partial', requeued=len(found) - bad, errors=bad)
+    return 1 if bad else 0
+
+
 def cmd_rollback(a):
     preflight()
     with locks():
@@ -560,6 +636,7 @@ def check_config(new, key):
     except (ValueError, KeyError, TypeError):
         raise Fail('docker compose config rejected the override')
     want = {V(v): new[n] for n, v in FIELDS}
+    want.update({V(v): new[n] for n, v in VERTEX if new.get(n)})
     want[V('API_KEY')] = key
     bad = [k for k, v in want.items() if str((env or {}).get(k, '')) != v]
     if bad:
@@ -569,7 +646,7 @@ def check_config(new, key):
 def cmd_set(a):
     env = container_env()
     new = resolve(a, env)
-    key = read_key(a, env)
+    key = read_key(a, env, new['provider'])
     old = {n: (env or {}).get(V(v), '') for n, v in FIELDS}
     say('hindsight-llm set' + (' (APPLY)' if a.yes else ' (dry run)') + '; the key is never shown')
     for n, _ in FIELDS:
@@ -590,6 +667,8 @@ def cmd_set(a):
         say('DRY RUN: nothing was changed. Add --yes to apply.')
         return 0
     preflight()
+    if new.get('sa_host'):
+        os.chmod(new['sa_host'], 0o644)   # the container user must read it; /root/private (0700) still guards it on the host
     log(cmd='set', provider=new['provider'], model=new['model'], host=host_of(new['base_url']))
     with locks():
         d = snapshot('set', env)
@@ -632,12 +711,14 @@ def main(argv):
     for n in ('show', 'presets', 'history', 'test'):
         sub.add_parser(n)
     sub.add_parser('rollback').add_argument('--to')
+    sub.add_parser('resume').add_argument('--yes', action='store_true')
     s = sub.add_parser('set')
-    for f in ('--provider', '--model', '--base-url', '--preset', '--timeout', '--max-concurrent', '--max-retries'):
+    for f in ('--provider', '--model', '--base-url', '--preset', '--timeout', '--max-concurrent', '--max-retries',
+              '--vertex-project', '--vertex-region', '--vertex-sa-file'):
         s.add_argument(f)
     for f in ('--yes', '--allow-insecure-url', '--provider-unlisted'):
         s.add_argument(f, action='store_true')
-    g = s.add_mutually_exclusive_group(required=True)
+    g = s.add_mutually_exclusive_group()   # none for vertexai; read_key checks the rest
     g.add_argument('--key-stdin', action='store_true')
     g.add_argument('--key-file')
     g.add_argument('--keep-key', action='store_true')

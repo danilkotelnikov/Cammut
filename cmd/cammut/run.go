@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 	"cammut/internal/archiveapi"
 	"cammut/internal/auth"
 	"cammut/internal/gateway"
+	"cammut/internal/llmapi"
 	"cammut/internal/memory"
 	"cammut/internal/memoryapi"
 	"cammut/internal/memorymcp"
@@ -35,6 +37,7 @@ const usage = `usage: cammut <command>
   upstream add -name N -url U [-bearer-env VAR] | list | rm -name N
   admin    vault-init | create -username U [-generate] | passwd | totp-reset | github-link | secret set|policy|list|delete | db-snapshot -out PATH [-keep N]
   archive  stats | verify [-sample N] [-project P] | list [-project P] [-limit N] | replica-record -remote NAME < manifest.json | pins [ack -project P]
+  llm      presets | provider add|list|rm|discover|set | model add|list|enable|disable|price | role set|list|rm | test | qualify | usage   (cammut llm for details)
   version`
 
 func defaultDB() string {
@@ -59,6 +62,8 @@ func run(args []string, out io.Writer) error {
 		return adminCmd(args[1:], out)
 	case "archive":
 		return archiveCmd(args[1:], out)
+	case "llm":
+		return llmCmd(args[1:], out)
 	case "version":
 		fmt.Fprintln(out, version.Version)
 		return nil
@@ -202,6 +207,7 @@ func serve(args []string) error {
 	archiveMinFree := fs.Int64("archive-min-free", 5368709120, "refuse archive writes when free disk space would drop below this many bytes")
 	teiURL := fs.String("tei-url", "", "text-embeddings-inference base URL for note vectors (key in env TEI_API_KEY); empty = recall is full-text only")
 	teiModel := fs.String("tei-model", "paraphrase-multilingual-MiniLM-L12-v2", "label stored with each vector; vectors of another label are ignored")
+	llmListen := fs.String("llm-listen", "", "restricted listener for containers (serves only /healthz and /v1/llm/), e.g. 172.30.1.1:7423; retried until the address exists")
 	publicLogin := fs.Bool("public-login", false, "allow password and GitHub login on -listen; only safe once real client addresses reach the server")
 	publicLoginGitHub := fs.Bool("public-login-github-only", false, "allow GitHub sign-in (not the password form) on -listen; safe behind a proxy that hides client addresses, because no password can be guessed")
 	if err := fs.Parse(args); err != nil {
@@ -298,7 +304,19 @@ func serve(args []string) error {
 
 	deps := gateway.Deps{Store: st, Mgr: mgr, Limiter: ratelimit.New(*rate, *burst), Log: log, Memory: memoryapi.New(memSvc, log)}
 	if parts != nil {
-		backfillPolicies(parts, log)
+		lp, err := buildLLM(st, parts, log, *listen, *adminListen, *llmListen)
+		if err != nil {
+			log.Error("llm gateway disabled", "reason", err.Error())
+		} else {
+			parts.llm = lp
+			deps.LLM = llmapi.New(llmapi.Deps{Client: lp.client, Reg: lp.reg, Log: log, Audit: func(a store.Audit) {
+				if err := st.AddAudit(a); err != nil {
+					log.Error("audit write failed", "err", err)
+				}
+			}})
+		}
+	} else {
+		log.Info("llm gateway disabled: it needs the vault key (provider keys live in the vault)")
 	}
 	var alerts func() (admin.ArchiveAlerts, error) // stays nil while the archive is disabled
 	if arch, err := archive.New(st.DB(), *archiveDir, *archiveMax, *archiveMinFree, nil); err != nil {
@@ -321,7 +339,7 @@ func serve(args []string) error {
 		deps.Admin = admin.New(admin.Config{
 			Auth: parts.auth, Svc: parts.svc, Throttle: auth.NewThrottle(nil), Origins: []string{*siteOrigin}, SiteOrigin: *siteOrigin,
 			LoginEnabled: *publicLogin || *publicLoginGitHub, GitHubOnly: *publicLoginGitHub && !*publicLogin,
-			GitHub: githubConfig(parts, *siteOrigin), Memory: memSvc, OAuth: oa, ArchiveAlerts: alerts, Log: log,
+			GitHub: githubConfig(parts, *siteOrigin), Memory: memSvc, OAuth: oa, ArchiveAlerts: alerts, LLM: parts.llmConfig(), Log: log,
 		})
 		deps.Console = web.Handler()
 		deps.OAuth = oa.Handler(*siteOrigin)
@@ -331,9 +349,15 @@ func serve(args []string) error {
 	if parts != nil && *adminListen != "" {
 		servers = append(servers, newServer(*adminListen, privateHandler(parts, *adminListen, log)))
 	}
+	if deps.LLM != nil && *llmListen != "" {
+		servers = append(servers, serveWhenReady(ctx, *llmListen, gateway.LLMHandler(deps), log, 30*time.Second, func(a string) (net.Listener, error) { return net.Listen("tcp", a) }))
+	}
 
 	errc := make(chan error, len(servers)+1)
 	for _, s := range servers {
+		if deps.LLM != nil && *llmListen != "" && s.Addr == *llmListen {
+			continue // serveWhenReady runs its own loop: this listener may not exist yet and must never stop Cammut
+		}
 		go func(s *http.Server) {
 			log.Info("cammut listening", "addr", s.Addr, "version", version.Version, "console", parts != nil)
 			errc <- s.ListenAndServe()

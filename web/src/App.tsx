@@ -6,6 +6,7 @@ import { rememberNext } from "./next"
 import { Apps } from "./pages/Apps"
 import { Audit } from "./pages/Audit"
 import { AgentSetup } from "./pages/AgentSetup"
+import { LLM } from "./pages/LLM"
 import { Login } from "./pages/Login"
 import { Memory } from "./pages/Memory"
 import { OAuthConsent } from "./pages/OAuthConsent"
@@ -36,6 +37,7 @@ export function App() {
             <Route path="tokens" element={<Tokens />} />
             <Route path="memory" element={<Memory />} />
             <Route path="apps" element={<Apps />} />
+            <Route path="llm" element={<LLM />} />
             <Route path="agent-setup" element={<AgentSetup />} />
             <Route path="audit" element={<Audit />} />
           </Route>
