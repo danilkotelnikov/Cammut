@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useReducer, useState, type FormEvent } from "react"
-import { Button, Chip, Input, Label, Table, TextField } from "@heroui/react"
 import { api, ApiError, type TokenRow } from "../api"
 import { parseScopes, relativeTime, scopeProblem, tokenState } from "../format"
 import { Banner, type BannerStatus } from "../components/Banner"
-import { Confirm, Dialog } from "../components/Dialog"
+import { PlusIcon } from "../components/icons"
+import { Button, Confirm, Dialog, Menu, PageHead, Pick, Scopes, Status, TextArea, TextInput, type StatusKind } from "../kit"
 
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.")
 
@@ -16,20 +16,26 @@ export function revealReducer(_state: Reveal, a: RevealAction): Reveal {
 }
 
 const expiries = [
-  { label: "Never", hours: 0 },
-  { label: "24 hours", hours: 24 },
-  { label: "7 days", hours: 24 * 7 },
-  { label: "30 days", hours: 24 * 30 },
-  { label: "90 days", hours: 24 * 90 },
-  { label: "1 year", hours: 24 * 365 },
+  { label: "Never", value: "0" },
+  { label: "24 hours", value: "24" },
+  { label: "7 days", value: String(24 * 7) },
+  { label: "30 days", value: String(24 * 30) },
+  { label: "90 days", value: String(24 * 90) },
+  { label: "1 year", value: String(24 * 365) },
 ]
 
 const labelRe = /^[A-Za-z0-9._-]{1,40}$/
 
+export const tokenStates: Record<ReturnType<typeof tokenState>, { kind: StatusKind; text: string }> = {
+  active: { kind: "ok", text: "Active" },
+  expired: { kind: "warn", text: "Expired" },
+  revoked: { kind: "idle", text: "Revoked" },
+}
+
 function NewToken({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (token: string, label: string) => void }) {
   const [label, setLabel] = useState("")
   const [scopes, setScopes] = useState("")
-  const [hours, setHours] = useState(0)
+  const [hours, setHours] = useState("0")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
@@ -42,7 +48,7 @@ function NewToken({ open, onClose, onCreated }: { open: boolean; onClose: () => 
     if (bad) return setError(bad)
     setBusy(true)
     try {
-      const t = await api.tokens.create({ label, scopes: list, expires_in_hours: hours || undefined })
+      const t = await api.tokens.create({ label, scopes: list, expires_in_hours: Number(hours) || undefined })
       onCreated(t.token, t.label)
     } catch (err) {
       setError(msg(err))
@@ -53,40 +59,21 @@ function NewToken({ open, onClose, onCreated }: { open: boolean; onClose: () => 
 
   return (
     <Dialog open={open} title="New token" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form onSubmit={submit} className="cm-form">
         {error ? <Banner title={error} /> : null}
-        <TextField isRequired value={label} onChange={setLabel}>
-          <Label>Label</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="warp" />
-        </TextField>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Scopes (what the token may use)</span>
-          <textarea
-            value={scopes}
-            onChange={(e) => setScopes(e.target.value)}
-            rows={3}
-            spellCheck={false}
-            placeholder="github/*, hindsight/recall"
-            className="mono rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-          />
-          <span className="text-xs opacity-60">Form: server/tool, with * as a wildcard. Separate with commas, spaces or new lines. No scopes means no access.</span>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>Expires</span>
-          <select value={hours} onChange={(e) => setHours(Number(e.target.value))} className="rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm">
-            {expiries.map((x) => (
-              <option key={x.hours} value={x.hours} className="text-black">
-                {x.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isPending={busy}>
-            Create
+        <TextInput label="Label" value={label} onChange={setLabel} placeholder="Example: warp" />
+        <TextArea
+          label="Scopes"
+          value={scopes}
+          onChange={setScopes}
+          placeholder="Example: github/*, hindsight/recall"
+          hint="The form is server/tool, with * as a wildcard. Separate scopes with commas, spaces or new lines. A token with no scopes has no access."
+        />
+        <Pick label="Expires" value={hours} onChange={setHours} options={expiries} up />
+        <div className="cm-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>
+            Create token
           </Button>
         </div>
       </form>
@@ -123,21 +110,12 @@ function EditScopes({ t, onClose, onDone }: { t: TokenRow | null; onClose: () =>
 
   return (
     <Dialog open={t !== null} title={t ? `Scopes of ${t.label}` : "Scopes"} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <form onSubmit={save} className="cm-form">
         {error ? <Banner title={error} /> : null}
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={5}
-          spellCheck={false}
-          aria-label="Scopes"
-          className="mono rounded-lg border border-current/30 bg-transparent px-3 py-2 text-sm"
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isPending={busy}>
+        <TextArea label="Scopes" value={text} onChange={setText} rows={5} />
+        <div className="cm-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>
             Save
           </Button>
         </div>
@@ -165,21 +143,19 @@ function RevealDialog({ reveal, onClose }: { reveal: Reveal; onClose: () => void
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onPress={() => void copy()}>
-            {copied ? "Copied" : "Copy"}
+          <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+          <Button variant="primary" onClick={onClose}>
+            I have saved it
           </Button>
-          <Button onPress={onClose}>I have saved it</Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <Banner status="warning" title="This is the only time the token is shown.">
-          Cammut keeps only a hash. If you lose it, revoke it and create another.
-        </Banner>
-        <code className="mono block break-all rounded-lg border border-current/30 p-3 text-sm" data-testid="token-plaintext">
-          {reveal?.token}
-        </code>
-      </div>
+      <Banner status="warning" title="This is the only time the token is shown.">
+        Cammut keeps only a hash. If you lose it, revoke it and create another.
+      </Banner>
+      <code className="cm-secret mono" data-testid="token-plaintext">
+        {reveal?.token}
+      </code>
     </Dialog>
   )
 }
@@ -223,73 +199,80 @@ export function Tokens() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Tokens</h1>
-          <p className="text-sm opacity-70">Credentials for agents (Claude Code, Warp, others). Each sees only what its scopes allow.</p>
-        </div>
-        <Button onPress={() => setCreating(true)}>New token</Button>
-      </div>
+    <>
+      <PageHead
+        title="Tokens"
+        line="Credentials for agents and scripts. Each one reaches only what its scopes allow."
+        action={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <PlusIcon />
+            New token
+          </Button>
+        }
+      />
 
       {error ? <Banner title={error} /> : null}
       {note ? <Banner status={note.status} title={note.text} /> : null}
 
-      <Table>
-        <Table.ScrollContainer>
-          <Table.Content aria-label="Tokens" className="min-w-[760px]">
-            <Table.Header>
-              <Table.Column isRowHeader>Label</Table.Column>
-              <Table.Column>Scopes</Table.Column>
-              <Table.Column>State</Table.Column>
-              <Table.Column>Expires</Table.Column>
-              <Table.Column>Last used</Table.Column>
-              <Table.Column>Actions</Table.Column>
-            </Table.Header>
-            <Table.Body items={rows ?? []}>
-              {(t: TokenRow) => {
-                const state = tokenState(t)
-                return (
-                  <Table.Row id={t.id}>
-                    <Table.Cell>
-                      <span className="font-medium">{t.label}</span>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <div className="flex max-w-[280px] flex-wrap gap-1">
-                        {t.scopes.length === 0 ? <span className="text-xs opacity-60">none</span> : t.scopes.map((s) => (
-                          <Chip key={s} size="sm" variant="secondary">
-                            {s}
-                          </Chip>
-                        ))}
-                      </div>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <Chip size="sm" variant="soft" color={state === "active" ? "success" : state === "expired" ? "warning" : "default"}>
-                        {state}
-                      </Chip>
-                    </Table.Cell>
-                    <Table.Cell>{t.expires_at ? relativeTime(t.expires_at) : "never"}</Table.Cell>
-                    <Table.Cell>{relativeTime(t.last_used_at)}</Table.Cell>
-                    <Table.Cell>
-                      {state === "revoked" ? null : (
-                        <div className="flex gap-2">
-                          <Button size="sm" variant="secondary" onPress={() => setEditing(t)}>
-                            Scopes
-                          </Button>
-                          <Button size="sm" variant="danger" onPress={() => setRevoking(t)}>
-                            Revoke
-                          </Button>
-                        </div>
-                      )}
-                    </Table.Cell>
-                  </Table.Row>
-                )
-              }}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-      </Table>
-      {rows !== null && rows.length === 0 ? <p className="text-sm opacity-70">No tokens yet.</p> : null}
+      {rows !== null && rows.length === 0 ? (
+        <div className="cm-card">
+          <p className="cm-empty">Create your first token with New token.</p>
+        </div>
+      ) : (
+        <div className="cm-card">
+          <div className="cm-scroll">
+            <table className="cm-tbl" aria-label="Tokens">
+              <thead>
+                <tr>
+                  <th scope="col">Label</th>
+                  <th scope="col">Scopes</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col" className="r">
+                    <span className="cm-sr">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(rows ?? []).map((t) => {
+                  const state = tokenState(t)
+                  return (
+                    <tr key={t.id}>
+                      <th scope="row" className="name" data-l="Label">
+                        {t.label}
+                      </th>
+                      <td className="wide" data-l="Scopes">
+                        <Scopes list={t.scopes} />
+                      </td>
+                      <td data-l="State">
+                        <Status kind={tokenStates[state].kind}>{tokenStates[state].text}</Status>
+                      </td>
+                      <td className="when" data-l="Expires">
+                        {t.expires_at ? relativeTime(t.expires_at) : "never"}
+                      </td>
+                      <td className="when" data-l="Last used">
+                        {relativeTime(t.last_used_at)}
+                      </td>
+                      <td className="r">
+                        {state === "revoked" ? null : (
+                          <Menu
+                            name={t.label}
+                            items={[
+                              { label: "Edit scopes", onSelect: () => setEditing(t) },
+                              { label: "Revoke", onSelect: () => setRevoking(t) },
+                            ]}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <NewToken
         open={creating}
@@ -312,14 +295,13 @@ export function Tokens() {
       />
       <Confirm
         open={revoking !== null}
-        title="Revoke token"
-        body={revoking ? `Revoke ${revoking.label}? Every agent using it loses access at once. This cannot be undone.` : ""}
+        title={revoking ? `Revoke ${revoking.label}?` : "Revoke token"}
+        body="Every agent that uses it loses access at once. This cannot be undone."
         confirmLabel="Revoke"
-        danger
         busy={busy}
         onClose={() => setRevoking(null)}
         onConfirm={() => void revoke()}
       />
-    </div>
+    </>
   )
 }

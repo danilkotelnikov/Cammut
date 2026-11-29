@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -31,7 +31,8 @@ describe("Tokens", () => {
     render(<Tokens />)
     expect(await screen.findByText("warp")).toBeInTheDocument()
     expect(screen.getByText("github/*")).toBeInTheDocument()
-    expect(screen.getByText("active")).toBeInTheDocument()
+    expect(screen.getByText("Active")).toBeInTheDocument()
+    expect(document.querySelector("select")).toBeNull()
     expect(document.body.innerHTML).not.toContain("cmt_")
   })
 
@@ -41,8 +42,8 @@ describe("Tokens", () => {
     render(<Tokens />)
     await user.click(await screen.findByRole("button", { name: "New token" }))
     await user.type(await screen.findByLabelText("Label"), "ci")
-    await user.type(screen.getByLabelText(/Scopes/), "github/*")
-    await user.click(screen.getByRole("button", { name: "Create" }))
+    await user.type(screen.getByLabelText("Scopes"), "github/*")
+    await user.click(screen.getByRole("button", { name: "Create token" }))
     expect(api.tokens.create).toHaveBeenCalledWith({ label: "ci", scopes: ["github/*"], expires_in_hours: undefined })
     expect(await screen.findByTestId("token-plaintext")).toHaveTextContent("cmt_PLAINTEXT")
     expect(screen.getAllByText(/cmt_PLAINTEXT/)).toHaveLength(1)
@@ -56,8 +57,8 @@ describe("Tokens", () => {
     render(<Tokens />)
     await user.click(await screen.findByRole("button", { name: "New token" }))
     await user.type(await screen.findByLabelText("Label"), "ci")
-    await user.type(screen.getByLabelText(/Scopes/), "bad!scope")
-    await user.click(screen.getByRole("button", { name: "Create" }))
+    await user.type(screen.getByLabelText("Scopes"), "bad!scope")
+    await user.click(screen.getByRole("button", { name: "Create token" }))
     expect(await screen.findByText(/has characters other than/)).toBeInTheDocument()
     expect(api.tokens.create).not.toHaveBeenCalled()
   })
@@ -68,8 +69,54 @@ describe("Tokens", () => {
     render(<Tokens />)
     await user.click(await screen.findByRole("button", { name: "New token" }))
     await user.type(await screen.findByLabelText("Label"), "ci")
-    await user.click(screen.getByRole("button", { name: "Create" }))
+    await user.click(screen.getByRole("button", { name: "Create token" }))
     expect(await screen.findByText(/already exists/)).toBeInTheDocument()
     expect(screen.queryByTestId("token-plaintext")).not.toBeInTheDocument()
+  })
+
+  it("sends the chosen expiry in hours", async () => {
+    vi.mocked(api.tokens.create).mockResolvedValue({ label: "ci", scopes: [], expires_at: null, token: "cmt_PLAINTEXT" })
+    const user = userEvent.setup()
+    render(<Tokens />)
+    await user.click(await screen.findByRole("button", { name: "New token" }))
+    await user.type(await screen.findByLabelText("Label"), "ci")
+    await user.click(screen.getByLabelText("Expires"))
+    await user.click(screen.getByRole("option", { name: "30 days" }))
+    await user.click(screen.getByRole("button", { name: "Create token" }))
+    await waitFor(() => expect(api.tokens.create).toHaveBeenCalledWith({ label: "ci", scopes: [], expires_in_hours: 720 }))
+  })
+
+  it("revokes from the row menu only after the question that states the consequence", async () => {
+    vi.mocked(api.tokens.revoke).mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<Tokens />)
+    await user.click(await screen.findByRole("button", { name: "More actions for warp" }))
+    await user.click(screen.getByRole("menuitem", { name: "Revoke" }))
+    const dialog = await screen.findByRole("dialog", { name: "Revoke warp?" })
+    expect(dialog).toHaveTextContent("Every agent that uses it loses access at once. This cannot be undone.")
+    expect(api.tokens.revoke).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole("button", { name: "Revoke" }))
+    await waitFor(() => expect(api.tokens.revoke).toHaveBeenCalledWith("warp"))
+    expect(await screen.findByText("warp revoked. It stops working at once.")).toBeInTheDocument()
+  })
+
+  it("edits the scopes of a token from the row menu", async () => {
+    vi.mocked(api.tokens.setScopes).mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<Tokens />)
+    await user.click(await screen.findByRole("button", { name: "More actions for warp" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit scopes" }))
+    const box = await screen.findByLabelText("Scopes")
+    expect(box).toHaveValue("github/*")
+    await user.type(box, " hindsight/recall")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(api.tokens.setScopes).toHaveBeenCalledWith("warp", ["github/*", "hindsight/recall"]))
+  })
+
+  it("offers no menu for a revoked token", async () => {
+    vi.mocked(api.tokens.list).mockResolvedValue([{ ...row, revoked: true }])
+    render(<Tokens />)
+    expect(await screen.findByText("Revoked")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "More actions for warp" })).toBeNull()
   })
 })

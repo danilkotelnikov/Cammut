@@ -33,7 +33,7 @@ beforeEach(() => {
 })
 
 async function fill(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(await screen.findByLabelText("Username"), "alice")
+  await user.type(await screen.findByLabelText("Username"), "danil")
   await user.type(screen.getByLabelText("Password"), "correct horse battery")
   await user.type(screen.getByLabelText(/authenticator or recovery code/i), "123456")
 }
@@ -45,7 +45,7 @@ describe("Login", () => {
     renderLogin()
     await fill(user)
     await user.click(screen.getByRole("button", { name: "Sign in" }))
-    await waitFor(() => expect(api.login).toHaveBeenCalledWith("alice", "correct horse battery", "123456"))
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("danil", "correct horse battery", "123456"))
     await screen.findByText("servers page")
     expect(refresh).toHaveBeenCalled()
   })
@@ -60,11 +60,11 @@ describe("Login", () => {
     vi.mocked(api.login).mockResolvedValue({ ok: true })
     const user = userEvent.setup()
     renderLogin()
-    await user.type(await screen.findByLabelText("Username"), "alice")
+    await user.type(await screen.findByLabelText("Username"), "danil")
     await user.type(screen.getByLabelText("Password"), "correct horse battery")
     await user.type(screen.getByLabelText(/authenticator or recovery code/i), " 123 456 ")
     await user.click(screen.getByRole("button", { name: "Sign in" }))
-    await waitFor(() => expect(api.login).toHaveBeenCalledWith("alice", "correct horse battery", "123456"))
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("danil", "correct horse battery", "123456"))
   })
 
   it("cleans codes: digits lose their spaces, a recovery code is only trimmed", () => {
@@ -82,19 +82,28 @@ describe("Login", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }))
     await screen.findByText("Wrong username, password or code.")
     expect(screen.getByLabelText(/authenticator or recovery code/i)).toHaveValue("")
-    expect(screen.getByLabelText("Username")).toHaveValue("alice")
+    expect(screen.getByLabelText("Username")).toHaveValue("danil")
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
   })
 
   it("offers GitHub only when it is configured", async () => {
     renderLogin()
-    expect(await screen.findByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/auth/github/start")
+    expect(await screen.findByRole("link", { name: "Continue with GitHub" })).toHaveAttribute("href", "/auth/github/start")
+  })
+
+  it("uses the plain look of the MCP sign-in page: cube, card, no pattern scene or palette chips", async () => {
+    const { container } = renderLogin()
+    await screen.findByRole("link", { name: "Continue with GitHub" })
+    expect(container.querySelector(".cm-entry .card")).not.toBeNull()
+    expect(screen.getByRole("img", { name: "Arc Science" })).toBeInTheDocument()
+    expect(screen.queryByText("Dusk")).toBeNull()
+    expect(screen.queryByText("Cubes")).toBeNull()
   })
 
   it("shows only the GitHub button when the password form is off and GitHub is on", async () => {
     vi.mocked(api.methods).mockResolvedValue({ password: false, github: true })
     renderLogin()
-    expect(await screen.findByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/auth/github/start")
+    expect(await screen.findByRole("link", { name: "Continue with GitHub" })).toHaveAttribute("href", "/auth/github/start")
     expect(screen.queryByLabelText(/password/i)).toBeNull()
     expect(screen.queryByText(/switched off/i)).toBeNull()
   })

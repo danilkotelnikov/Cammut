@@ -16,7 +16,7 @@ import { Tokens } from "./pages/Tokens"
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const here = useLocation()
-  if (user === undefined) return <p className="p-6 opacity-70">Loading…</p>
+  if (user === undefined) return <p className="cm-empty">Loading</p>
   if (user === null) {
     rememberNext(here.pathname + here.search)
     return <Navigate to="/login" replace />

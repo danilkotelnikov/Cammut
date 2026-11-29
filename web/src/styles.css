@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@heroui/styles";
+@import "./kit.css";
 
 /* Geist and Geist Mono (SIL OFL 1.1). Bundled, nothing is loaded from the internet. */
 @font-face {
@@ -17,118 +17,7 @@
   font-display: swap;
 }
 
-/* Black and white. Light is white paper with black ink, dark is a black page with white ink; the accent is the ink.
-   Status colours (ok, warning, error) keep HeroUI's defaults. The cm-* names are ours; the HeroUI names are mapped below. */
-:root,
-[data-theme="light"] {
-  color-scheme: light;
-  --cm-bg: #ffffff;
-  --cm-glass: rgb(255 255 255 / 0.86);
-  --cm-glass-solid: #ffffff;
-  --cm-glass-2: #f2f2f2;
-  --cm-sidebar: rgb(255 255 255 / 0.9);
-  --cm-border: rgb(0 0 0 / 0.18);
-  --cm-border-strong: rgb(0 0 0 / 0.5);
-  --cm-text: #000000;
-  --cm-text-2: #262626;
-  --cm-muted: #595959;
-  --cm-hover: rgb(0 0 0 / 0.07);
-  --cm-accent: #000000;
-  --cm-accent-hover: #262626;
-  --cm-on-accent: #ffffff;
-  --cm-focus: #000000;
-  --cm-active-bg: #000000;
-  --cm-active-bd: #000000;
-  --cm-active-ink: #ffffff;
-  --cm-pop-shadow: 0 18px 50px rgb(0 0 0 / 0.22);
-  --cm-scrim: rgb(0 0 0 / 0.4);
-  --cm-chip-bg: rgb(255 255 255 / 0.9);
-  --link: #000000;
-  --logo-ink: #000000;
-  --logo-glyph: #ffffff;
-}
-
-.dark,
-[data-theme="dark"] {
-  color-scheme: dark;
-  --cm-bg: #000000;
-  --cm-glass: rgb(10 10 10 / 0.88);
-  --cm-glass-solid: #0a0a0a;
-  --cm-glass-2: #171717;
-  --cm-sidebar: rgb(0 0 0 / 0.88);
-  --cm-border: rgb(255 255 255 / 0.22);
-  --cm-border-strong: rgb(255 255 255 / 0.55);
-  --cm-text: #ffffff;
-  --cm-text-2: #e0e0e0;
-  --cm-muted: #b3b3b3;
-  --cm-hover: rgb(255 255 255 / 0.1);
-  --cm-accent: #ffffff;
-  --cm-accent-hover: #e0e0e0;
-  --cm-on-accent: #000000;
-  --cm-focus: #ffffff;
-  --cm-active-bg: #ffffff;
-  --cm-active-bd: #ffffff;
-  --cm-active-ink: #000000;
-  --cm-pop-shadow: 0 18px 50px rgb(0 0 0 / 0.7);
-  --cm-scrim: rgb(0 0 0 / 0.7);
-  --cm-chip-bg: rgb(10 10 10 / 0.9);
-  --link: #ffffff;
-  --logo-ink: #ffffff;
-  --logo-glyph: #000000;
-}
-
-/* HeroUI reads these names. */
-:root,
-[data-theme="light"],
-.dark,
-[data-theme="dark"] {
-  --background: var(--cm-bg);
-  --foreground: var(--cm-text);
-  --accent: var(--cm-accent);
-  --accent-foreground: var(--cm-on-accent);
-  --accent-hover: var(--cm-accent-hover);
-  --muted: var(--cm-muted);
-  --surface: var(--cm-glass-solid);
-  --surface-foreground: var(--cm-text);
-  --surface-secondary: var(--cm-glass-2);
-  --overlay: var(--cm-glass-solid);
-  --overlay-foreground: var(--cm-text);
-  --separator: var(--cm-border);
-  --border: var(--cm-border);
-  --focus: var(--cm-focus);
-  --field-background: var(--cm-glass-solid);
-  --field-foreground: var(--cm-text);
-  --field-border: var(--cm-border-strong);
-  --field-placeholder: var(--cm-muted);
-  --field-radius: 8px;
-}
-
-html,
-body,
-#root {
-  min-height: 100%;
-}
-
-body {
-  margin: 0;
-  background: var(--cm-bg);
-  color: var(--cm-text);
-  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-code,
-.mono {
-  font-family: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-}
-
-/* Fields keep a visible edge in both themes. */
-.input,
-.textarea {
-  border: 1px solid var(--cm-border-strong);
-}
-
-/* The page behind the app: one of the pictures drawn by <Scene>, in the colours of the chosen palette. */
+/* The picture behind the app, drawn by <Scene>. The frame does not show it since 21.XI.2026 (flat cream paper); the code is kept. */
 .cm-sky {
   position: fixed;
   inset: 0;
@@ -287,52 +176,13 @@ code,
   width: 128px;
   height: 128px;
   border-radius: 50%;
-  background: var(--cm-glass);
+  background: var(--cm-surface);
   border: 1px solid var(--cm-border-strong);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
 }
 @media (max-height: 740px) {
   .cm-badge {
     display: none;
   }
-}
-
-/* Frosted panels. */
-.cm-glass {
-  background: var(--cm-glass);
-  border: 1px solid var(--cm-border);
-  backdrop-filter: blur(14px) saturate(1);
-  -webkit-backdrop-filter: blur(14px) saturate(1);
-  border-radius: 12px;
-}
-
-.cm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  border: 1px solid var(--cm-border-strong);
-  background: var(--cm-chip-bg);
-  border-radius: 999px;
-  padding: 0.15rem 0.6rem;
-  font-size: 0.75rem;
-  color: var(--cm-text-2);
-}
-
-kbd.cm-kbd {
-  font-family: "Geist Mono", ui-monospace, monospace;
-  font-size: 0.7rem;
-  border: 1px solid var(--cm-border-strong);
-  border-radius: 6px;
-  padding: 0.05rem 0.35rem;
-  color: var(--cm-muted);
-  background: var(--cm-chip-bg);
-}
-
-:focus-visible {
-  outline: 2px solid var(--cm-focus);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -341,7 +191,64 @@ kbd.cm-kbd {
   .pk-sky *::after {
     animation: none !important;
   }
-  * {
-    transition-duration: 0.001ms !important;
-  }
 }
+
+/* Sign-in page. It uses the tokens, card, cube and buttons of the MCP sign-in page (edge/src/ui.ts). Two values differ since 22.XI.2026:
+   the focus ring and the cube in dark are warm ink here; the MCP page still has a blue ring and a bluish white. */
+.cm-entry {
+  --e-bg: #faf9f6; --e-surface: #ffffff; --e-surface-2: #f5f3ee; --e-border: #e6e2da; --e-border-strong: #d2cdc2;
+  --e-text: #26231f; --e-muted: #645e55; --e-accent: #54453c; --e-accent-hover: #6a574b; --e-on-accent: #ffffff;
+  --e-focus: #26231f; --e-ink: #0a0a0a; --e-warn-bg: #f3f0eb; --e-warn-bd: #d8cec0;
+  min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+  background: var(--e-bg); color: var(--e-text); font-size: 15px; line-height: 1.55;
+}
+[data-theme="dark"] .cm-entry, .dark .cm-entry {
+  --e-bg: #171614; --e-surface: #1f1e1b; --e-surface-2: #272522; --e-border: #302e2a; --e-border-strong: #47443e;
+  --e-text: #f0eee9; --e-muted: #a8a298; --e-accent: #e8e1d6; --e-accent-hover: #ffffff; --e-on-accent: #26231f;
+  --e-focus: #f0eee9; --e-ink: #f0eee9; --e-warn-bg: #272522; --e-warn-bd: #47443e;
+}
+.cm-entry .card {
+  width: 100%; max-width: 420px; background: var(--e-surface); border: 1px solid var(--e-border); border-radius: 10px;
+  box-shadow: 0 1px 2px #26231f0d; padding: 24px; display: flex; flex-direction: column; gap: 16px;
+  animation: cm-rise .5s cubic-bezier(.05, .7, .1, 1) both;
+}
+.cm-entry .head { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.cm-entry h1 { font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; margin: 0; }
+.cm-entry .muted { color: var(--e-muted); }
+.cm-entry .fine { color: var(--e-muted); font-size: 13px; }
+.cm-entry .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px;
+  border-radius: 8px; border: 1px solid var(--e-border-strong); background: var(--e-surface); color: var(--e-text);
+  font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; text-decoration: none; width: 100%;
+}
+.cm-entry .btn:hover { background: var(--e-surface-2); }
+.cm-entry .btn.primary { background: var(--e-accent); border-color: var(--e-accent); color: var(--e-on-accent); font-weight: 600; }
+.cm-entry .btn.primary:hover { background: var(--e-accent-hover); border-color: var(--e-accent-hover); }
+.cm-entry .btn.lg { height: 50px; font-size: 16px; border-radius: 10px; }
+.cm-entry .btn.form { background: var(--e-surface-2); }
+.cm-entry .btn.form:hover { background: var(--e-border); }
+.cm-entry .btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
+.cm-entry :focus-visible { outline: 2px solid var(--e-focus); outline-offset: 2px; }
+.cm-entry label.f { display: flex; flex-direction: column; gap: 6px; font-weight: 500; font-size: 14px; }
+.cm-entry input {
+  font-family: inherit; font-size: 14px; line-height: 1.4; color: var(--e-text); background: var(--e-surface); border: 1px solid var(--e-border-strong);
+  border-radius: 8px; padding: 9px 10px; width: 100%;
+}
+.cm-entry .err { border: 1px solid var(--e-warn-bd); background: var(--e-warn-bg); border-left: 3px solid var(--e-accent); border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 0; }
+.cm-entry .note { border: 1px solid var(--e-warn-bd); background: var(--e-warn-bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.cm-entry code { font-size: 12.5px; background: var(--e-surface-2); border: 1px solid var(--e-border); border-radius: 6px; padding: 1px 6px; word-break: break-all; }
+.cm-entry .or { display: flex; align-items: center; gap: 12px; color: var(--e-muted); font-size: 13px; }
+.cm-entry .or::before, .cm-entry .or::after { content: ""; flex: 1; border-top: 1px solid var(--e-border); }
+.cm-cube { position: relative; display: block; flex: none; color: var(--e-ink); animation: cm-turn .62s ease-in-out both; }
+.cm-cube svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: currentColor; }
+.cm-cube .fr { animation: cm-hide-r .62s both; }
+.cm-cube .fl { animation: cm-show-l .62s both; }
+@keyframes cm-turn { 0% { transform: scaleX(1) } 45% { transform: scaleX(.03) } 80% { transform: translateY(3px) scaleX(1) } 100% { transform: none } }
+@keyframes cm-hide-r { 0%, 44.9% { opacity: 1 } 45%, 100% { opacity: 0 } }
+@keyframes cm-show-l { 0%, 44.9% { opacity: 0 } 45%, 100% { opacity: 1 } }
+@keyframes cm-rise { 0% { opacity: 0; transform: translateY(18px) } 100% { opacity: 1; transform: none } }
+@media (prefers-reduced-motion: reduce) {
+  .cm-cube, .cm-cube .fl, .cm-cube .fr, .cm-entry .card { animation: none; }
+  .cm-cube .fr { opacity: 0; }
+}
+@media (max-width: 420px) { .cm-entry .card { padding: 20px 16px; } }

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
-import { Button, Chip, Input, Label, Switch, Table, TextField } from "@heroui/react"
 import { api, ApiError, type Upstream } from "../api"
 import { secretNameFor } from "../format"
 import { Banner, type BannerStatus } from "../components/Banner"
-import { Confirm, Dialog } from "../components/Dialog"
+import { PlusIcon } from "../components/icons"
+import { Button, Confirm, Dialog, Menu, PageHead, Status, Switch, TextInput, type StatusKind } from "../kit"
 
 const presets = [
   { label: "GitHub", name: "github", url: "https://api.githubcopilot.com/mcp/", secret: "GITHUB_PAT", header: "" },
@@ -31,19 +31,13 @@ const bearerPolicy = (rawUrl: string) => {
 
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.")
 
-function StatusChip({ u }: { u: Upstream }) {
-  const map = {
-    ok: { color: "success", text: "ok" },
-    unreachable: { color: "danger", text: "unreachable" },
-    checking: { color: "warning", text: "checking…" },
-    disabled: { color: "default", text: "disabled" },
-  } as const
-  const s = map[u.status]
-  return (
-    <Chip color={s.color} variant="soft" size="sm">
-      {s.text}
-    </Chip>
-  )
+const headerHint = "Leave it empty for a standard sign-in key. Composio uses x-api-key."
+
+const states: Record<Upstream["status"], { kind: StatusKind; text: string }> = {
+  ok: { kind: "ok", text: "Online" },
+  unreachable: { kind: "bad", text: "Offline" },
+  checking: { kind: "warn", text: "Checking" },
+  disabled: { kind: "idle", text: "Off" },
 }
 
 function AddServer({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (name: string) => void }) {
@@ -100,42 +94,25 @@ function AddServer({ open, onClose, onDone }: { open: boolean; onClose: () => vo
 
   return (
     <Dialog open={open} title="Add server" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm opacity-70">Start from:</span>
+      <form onSubmit={submit} className="cm-form">
+        <div className="cm-chips">
+          <span className="cm-small cm-muted">Start from</span>
           {presets.map((p) => (
-            <Button key={p.name} size="sm" variant="outline" onPress={() => usePreset(p)}>
+            <Button key={p.name} size="sm" onClick={() => usePreset(p)}>
               {p.label}
             </Button>
           ))}
         </div>
         {error ? <Banner title={error} /> : null}
-        <TextField isRequired value={name} onChange={setName}>
-          <Label>Name</Label>
-          <Input autoComplete="off" spellCheck={false} />
-        </TextField>
-        <TextField isRequired value={url} onChange={setUrl}>
-          <Label>Address (MCP endpoint)</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="https://example.com/mcp" />
-        </TextField>
-        <TextField value={secretName} onChange={setSecretName}>
-          <Label>Secret name (optional)</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="GITHUB_PAT" />
-        </TextField>
-        <TextField value={header} onChange={setHeader}>
-          <Label>Key header (optional)</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="leave empty for a standard sign-in key; Composio uses x-api-key" />
-        </TextField>
-        <TextField type="password" value={secretValue} onChange={setSecretValue}>
-          <Label>Secret value (optional, stored encrypted, never shown again)</Label>
-          <Input autoComplete="new-password" />
-        </TextField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isPending={busy}>
-            Add
+        <TextInput label="Name" value={name} onChange={setName} placeholder="Example: github" />
+        <TextInput label="Address (MCP endpoint)" value={url} onChange={setUrl} placeholder="Example: https://example.com/mcp" mono />
+        <TextInput label="Secret name (optional)" value={secretName} onChange={setSecretName} placeholder="Example: GITHUB_PAT" mono />
+        <TextInput label="Key header (optional)" value={header} onChange={setHeader} placeholder="Example: x-api-key" mono hint={headerHint} />
+        <TextInput label="Secret value (optional)" type="password" value={secretValue} onChange={setSecretValue} hint="The value is stored encrypted and is never shown again. It can only be sent to the host of this server." />
+        <div className="cm-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy}>
+            Add server
           </Button>
         </div>
       </form>
@@ -198,41 +175,34 @@ function SecretDialog({ u, onClose, onDone }: { u: Upstream | null; onClose: () 
   }
 
   return (
-    <Dialog open={u !== null} title={u ? `Secret for ${u.name}` : "Secret"} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <p className="text-sm opacity-70">
-          The value is sent once over HTTPS, stored encrypted and never shown again. Saving a new value replaces the old one at once. The secret can only be sent to <code className="mono">{u ? safeHost(u.url) : ""}</code>.
+    <Dialog open={u !== null} title={u ? `Key for ${u.name}` : "Key"} onClose={onClose}>
+      <form onSubmit={save} className="cm-form">
+        <p>
+          The value is sent once over HTTPS, stored encrypted and never shown again. Saving a new value replaces the old one at once. The secret can only be sent to <code className="cm-inl">{u ? safeHost(u.url) : ""}</code>.
         </p>
-        {u?.bearer_env ? <p className="text-sm opacity-70">This server can also use the environment variable <code className="mono">{u.bearer_env}</code>; the stored secret wins.</p> : null}
+        {u?.bearer_env ? (
+          <p>
+            This server can also use the environment variable <code className="cm-inl">{u.bearer_env}</code>. The stored secret wins.
+          </p>
+        ) : null}
         {error ? <Banner title={error} /> : null}
-        <TextField isRequired value={name} onChange={setName}>
-          <Label>Secret name</Label>
-          <Input autoComplete="off" spellCheck={false} />
-        </TextField>
-        <TextField value={header} onChange={setHeader}>
-          <Label>Key header (optional)</Label>
-          <Input autoComplete="off" spellCheck={false} placeholder="leave empty for a standard sign-in key; Composio uses x-api-key" />
-        </TextField>
-        <TextField type="password" value={value} onChange={setValue}>
-          <Label>Value</Label>
-          <Input autoComplete="new-password" />
-        </TextField>
-        <div className="flex flex-wrap justify-between gap-2">
-          <div>
+        <TextInput label="Secret name" value={name} onChange={setName} mono />
+        <TextInput label="Key header (optional)" value={header} onChange={setHeader} placeholder="Example: x-api-key" mono hint={headerHint} />
+        <TextInput label="Value" type="password" value={value} onChange={setValue} />
+        <div className="cm-actions split">
+          <span>
             {u?.secret_set && u.bearer_secret ? (
-              <Button variant="danger" isPending={busy} onPress={() => void remove()}>
+              <Button busy={busy} onClick={() => void remove()}>
                 Delete stored secret
               </Button>
             ) : null}
-          </div>
-          <div className="flex gap-2">
-            <Button variant="secondary" onPress={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" isPending={busy}>
+          </span>
+          <span className="cm-chips">
+            <Button onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={busy}>
               Save
             </Button>
-          </div>
+          </span>
         </div>
       </form>
     </Dialog>
@@ -303,81 +273,97 @@ export function Servers() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Servers</h1>
-          <p className="text-sm opacity-70">MCP servers Cammut connects to. Agents see them through one endpoint.</p>
-        </div>
-        <Button onPress={() => setAdding(true)}>Add server</Button>
-      </div>
+    <>
+      <PageHead
+        title="Servers"
+        line="MCP servers Cammut connects to. Agents reach them through one address."
+        action={
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            <PlusIcon />
+            Add server
+          </Button>
+        }
+      />
 
       {error ? <Banner title={error} /> : null}
       {note ? <Banner status={note.status} title={note.text} /> : null}
 
-      <Table>
-        <Table.ScrollContainer>
-          <Table.Content aria-label="MCP servers" className="min-w-[760px]">
-            <Table.Header>
-              <Table.Column isRowHeader>Name</Table.Column>
-              <Table.Column>Status</Table.Column>
-              <Table.Column>Tools</Table.Column>
-              <Table.Column>Address</Table.Column>
-              <Table.Column>Secret</Table.Column>
-              <Table.Column>Actions</Table.Column>
-            </Table.Header>
-            <Table.Body items={rows ?? []}>
-              {(u: Upstream) => (
-                <Table.Row id={u.name}>
-                  <Table.Cell>
-                    <span className="font-medium">{u.name}</span>
-                  </Table.Cell>
-                  <Table.Cell>
-                    <div className="flex flex-col gap-1">
-                      <StatusChip u={u} />
-                      {u.status === "unreachable" && u.last_error ? <span className="max-w-[200px] truncate text-xs opacity-70" title={u.last_error}>{u.last_error}</span> : null}
-                    </div>
-                  </Table.Cell>
-                  <Table.Cell>{u.tools}</Table.Cell>
-                  <Table.Cell>
-                    <span className="mono block max-w-[260px] truncate text-xs" title={u.url}>{u.url}</span>
-                  </Table.Cell>
-                  <Table.Cell>
-                    {u.bearer_secret || u.bearer_env ? (
-                      <Chip color={u.secret_set ? "success" : "warning"} variant="soft" size="sm">
-                        {(u.bearer_secret || u.bearer_env) + (u.secret_set ? " set" : " missing")}
-                      </Chip>
-                    ) : (
-                      <span className="text-xs opacity-60">none</span>
-                    )}
-                  </Table.Cell>
-                  <Table.Cell>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="secondary" isPending={testing === u.name} onPress={() => void test(u.name)}>
-                        Test
-                      </Button>
-                      <Button size="sm" variant="secondary" onPress={() => setSecretFor(u)}>
-                        Secret
-                      </Button>
-                      <Switch isSelected={u.enabled} onChange={(v) => void toggle(u, v)} aria-label={`Enable ${u.name}`}>
-                        <Switch.Content>
-                          <Switch.Control>
-                            <Switch.Thumb />
-                          </Switch.Control>
-                        </Switch.Content>
-                      </Switch>
-                      <Button size="sm" variant="danger" onPress={() => setRemoving(u)}>
-                        Remove
-                      </Button>
-                    </div>
-                  </Table.Cell>
-                </Table.Row>
-              )}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-      </Table>
-      {rows !== null && rows.length === 0 ? <p className="text-sm opacity-70">No servers yet. Add one, for example GitHub.</p> : null}
+      {rows !== null && rows.length === 0 ? (
+        <div className="cm-card">
+          <p className="cm-empty">Add your first server, for example GitHub.</p>
+        </div>
+      ) : (
+        <div className="cm-card">
+          <div className="cm-scroll">
+            <table className="cm-tbl" aria-label="MCP servers">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Address</th>
+                  <th scope="col" className="num">
+                    Tools
+                  </th>
+                  <th scope="col">Key</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="r">
+                    Enabled<span className="cm-sr">, and more actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(rows ?? []).map((u) => {
+                  const key = u.bearer_secret || u.bearer_env
+                  return (
+                    <tr key={u.name}>
+                      <th scope="row" className="name" data-l="Name">
+                        {u.name}
+                      </th>
+                      <td className="addrcell" data-l="Address">
+                        <span className="addr" title={u.url}>
+                          {u.url}
+                        </span>
+                      </td>
+                      <td className="num" data-l="Tools">
+                        {u.tools}
+                      </td>
+                      <td data-l="Key">
+                        {key ? (
+                          <>
+                            <span className="mono cm-small">{key}</span>
+                            <br />
+                            <Status kind={u.secret_set ? "ok" : "warn"}>{u.secret_set ? "Set" : "Not set"}</Status>
+                          </>
+                        ) : (
+                          <span className="cm-muted cm-small">No key</span>
+                        )}
+                      </td>
+                      <td data-l="Status">
+                        {testing === u.name ? <Status kind="warn">Checking</Status> : <Status kind={states[u.status].kind}>{states[u.status].text}</Status>}
+                        {u.status === "unreachable" && u.last_error ? (
+                          <span className="sub" title={u.last_error}>
+                            {u.last_error}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="r">
+                        <Switch checked={u.enabled} onChange={(v) => void toggle(u, v)} label={`Enable ${u.name}`} />
+                        <Menu
+                          name={u.name}
+                          items={[
+                            { label: "Test connection", onSelect: () => void test(u.name) },
+                            { label: "Edit key", onSelect: () => setSecretFor(u) },
+                            { label: "Remove", onSelect: () => setRemoving(u) },
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <AddServer
         open={adding}
@@ -399,14 +385,13 @@ export function Servers() {
       />
       <Confirm
         open={removing !== null}
-        title="Remove server"
-        body={removing ? `Remove ${removing.name}? Agents lose access to its tools at once. Its stored secret is kept.` : ""}
+        title={removing ? `Remove ${removing.name}?` : "Remove server"}
+        body="Agents lose its tools at once. Its stored secret is kept."
         confirmLabel="Remove"
-        danger
         busy={busy}
         onClose={() => setRemoving(null)}
         onConfirm={() => void remove()}
       />
-    </div>
+    </>
   )
 }
