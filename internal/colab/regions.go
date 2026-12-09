@@ -137,8 +137,13 @@ func extractColabZone(endpoint, proxyURL string) string {
 	}
 
 	ep := strings.ToLower(strings.TrimSpace(endpoint))
-	if idx := strings.Index(ep, "-s-"); idx >= 0 {
-		rest := ep[idx+3:]
+	rest := ""
+	if idx := strings.Index(ep, "-hm-"); idx >= 0 {
+		rest = ep[idx+4:]
+	} else if idx := strings.Index(ep, "-s-"); idx >= 0 {
+		rest = ep[idx+3:]
+	}
+	if rest != "" {
 		slug := rest
 		if dash := strings.IndexByte(rest, '-'); dash > 0 {
 			slug = rest[:dash]

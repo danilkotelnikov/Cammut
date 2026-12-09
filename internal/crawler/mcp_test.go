@@ -64,4 +64,22 @@ func TestRunnerConcurrencyConfineAndRedaction(t *testing.T) {
 	if !strings.HasPrefix(confined, filepath.Join(dir, "dl")) {
 		t.Fatalf("confineSubdir escaped download root: %q", confined)
 	}
+
+	// Verify embedded engine fallback when /opt/arc-crawler/py/crawler_engine.py is absent (standalone VM/localhost installs).
+	rBundled, err := NewRunner(Options{PythonPath: py, EngineScript: "", DownloadRoot: filepath.Join(dir, "bundled-dl")})
+	if err != nil {
+		t.Fatalf("NewRunner bundled fallback: %v", err)
+	}
+	det, err := rBundled.Exec(context.Background(), "detect_challenge", map[string]any{
+		"status_code": 403,
+		"headers":     map[string]any{"server": "cloudflare"},
+		"html":        "<html><title>Just a moment...</title><div class=\"cf-turnstile\"></div></html>",
+	}, 15*time.Second)
+	if err != nil {
+		t.Fatalf("bundled detect_challenge failed: %v", err)
+	}
+	ch, _ := det["challenge"].(map[string]any)
+	if detOK, _ := ch["detected"].(bool); !detOK || ch["vendor"] != "cloudflare" {
+		t.Fatalf("unexpected bundled detect_challenge output: %+v", det)
+	}
 }

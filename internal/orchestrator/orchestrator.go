@@ -196,11 +196,12 @@ type GateStatus struct {
 func defaultGates(now time.Time) []GateStatus {
 	ts := now.UTC().Format(time.RFC3339)
 	return []GateStatus{
-		{Gate: "G0", Title: "Prior-art, MX, activity & anti-placeholder filter", Status: "pending", UpdatedAt: ts},
-		{Gate: "G1", Title: "Anti-cheese isolated sandbox reproduction", Status: "pending", UpdatedAt: ts},
-		{Gate: "G2", Title: "Intended-design & privilege disprover", Status: "pending", UpdatedAt: ts},
-		{Gate: "G3", Title: "G3a Cross-family (GPT-6.2-Sol/Astra) + G3b ZDR/TEE (Adverserial/Hinoki)", Status: "pending", UpdatedAt: ts},
-		{Gate: "G4", Title: "Concrete asset & impact quantification", Status: "pending", UpdatedAt: ts},
+		{Gate: "G0", Title: "Scope lock, MX, PR/remote-branch/issue/sibling-repo & mailbox dedup", Status: "pending", UpdatedAt: ts},
+		{Gate: "G1", Title: "Real-dependency isolated sandbox reproduction (no third-party mocks)", Status: "pending", UpdatedAt: ts},
+		{Gate: "G2", Title: "Trust-boundary, commit-history (git log -S) & accepted-risk disprover", Status: "pending", UpdatedAt: ts},
+		{Gate: "G3A", Title: "Cross-family invariant falsification (GPT-6 Astra / Particle-1 / GPT-6.2 Sol)", Status: "pending", UpdatedAt: ts},
+		{Gate: "G3B", Title: "ZDR/TEE HTTP/2 verification (Arcee-Trinity / Hinoki-HO1)", Status: "pending", UpdatedAt: ts},
+		{Gate: "G4", Title: "Deterministic quality_gate.mjs security & concrete asset impact proof", Status: "pending", UpdatedAt: ts},
 		{Gate: "G5", Title: "Mandatory human owner confirmation", Status: "pending", Note: "Locked until owner signs off", UpdatedAt: ts},
 	}
 }
@@ -511,8 +512,11 @@ func (s *Service) assignColabWithFailover(ctx context.Context, session, account,
 		gpu string
 		hm  bool
 	}
+	hmOnly := func(g string) bool { return g == "G4" || g == "H100" }
 	var candidates []shape
-	if hm {
+	if hmOnly(gpuUpper) {
+		candidates = []shape{{gpuUpper, true}}
+	} else if hm {
 		candidates = []shape{{gpuUpper, true}, {gpuUpper, false}}
 	} else {
 		candidates = []shape{{gpuUpper, false}, {gpuUpper, true}}
@@ -1300,9 +1304,9 @@ func scanCohort(rs rowScanner) (CohortRun, error) {
 func (s *Service) UpdateGate(cohortID, gateID, status, note, actorKind, actorName string) (CohortRun, error) {
 	gateID = strings.ToUpper(strings.TrimSpace(gateID))
 	switch gateID {
-	case "G0", "G1", "G2", "G3", "G4", "G5":
+	case "G0", "G1", "G2", "G3", "G3A", "G3B", "G4", "G5":
 	default:
-		return CohortRun{}, bad("gate must be G0 through G5")
+		return CohortRun{}, bad("gate must be G0, G1, G2, G3A, G3B, G4, or G5")
 	}
 	status = strings.ToLower(strings.TrimSpace(status))
 	switch status {

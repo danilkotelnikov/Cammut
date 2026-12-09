@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -132,7 +133,11 @@ func TestKeyFileFailsClosed(t *testing.T) {
 		t.Fatalf("load: %d %v", len(key), err)
 	}
 	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o400 {
+	if runtime.GOOS == "windows" {
+		if info.Mode().Perm()&0o222 != 0 {
+			t.Fatalf("key mode %v on windows, want read-only", info.Mode().Perm())
+		}
+	} else if info.Mode().Perm() != 0o400 {
 		t.Fatalf("key mode %v, want 0400", info.Mode().Perm())
 	}
 	if err := InitKey(path); err == nil {

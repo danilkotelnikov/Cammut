@@ -32,9 +32,10 @@ const PATTERNS = [
   ['unix home path', new RegExp('(?<![\\w.-])/(?:home|Users)/' + PLACEHOLDER + '[^/\\s"\'`<>|*?]+', 'g')],
   ['public IPv4 address', /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\d)/g, (m) => isPublicIPv4(m)],
   ['private key header', /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g],
-  ['token shape', /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})/g],
+  ['token shape', /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|GOCSPX-[A-Za-z0-9_-]{16,}|[0-9]{8,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com|cmt_[0-9a-f]{32,})/g],
 ];
 const KEY_HEADER = PATTERNS.find((p) => p[0] === 'private key header');
+const BINARY_PATTERNS = PATTERNS.filter((p) => p[0] === 'private key header' || p[0] === 'windows home path' || p[0] === 'unix home path');
 
 function isPublicIPv4(s) {
   const o = s.split('.').map(Number);
@@ -72,7 +73,7 @@ export function scanText(text, deny, { binary = false } = {}) {
   lines.forEach((line, i) => {
     const low = line.toLowerCase();
     for (const d of deny.terms) if (low.includes(d.term)) out.push({ line: i + 1, cls: `deny-list term ${d.n} (${d.kind})`, kind: d.kind });
-    const list = binary ? [KEY_HEADER] : PATTERNS;
+    const list = binary ? BINARY_PATTERNS : PATTERNS;
     if (line.includes(ALLOW_MARK)) return;
     for (const [cls, re, accept] of list) {
       re.lastIndex = 0;

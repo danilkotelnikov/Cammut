@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -53,8 +54,12 @@ func TestPutIsIdempotentKeepsTheFirstCopyAndRefusesPlaintext(t *testing.T) {
 		t.Fatalf("first put: %+v %v", r, err)
 	}
 	path := filepath.Join(dir, id[:2], id+".age")
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("file: %v %v", fi, err)
+	wantPerm := os.FileMode(0o600)
+	if runtime.GOOS == "windows" {
+		wantPerm = 0o666
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != wantPerm {
+		t.Fatalf("file: %v %v (want %v)", fi, err, wantPerm)
 	}
 	// a retry after a crash re-seals the same range: different bytes, same id → the first copy stays
 	second := ageLike("second, a different ciphertext of the same range")

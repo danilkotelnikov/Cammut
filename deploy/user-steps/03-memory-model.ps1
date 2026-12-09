@@ -13,7 +13,7 @@ param(
     [string]$Model = '',
     [string]$BaseUrl = '',
     [int]$BridgePort = 18889,
-    [string]$GcpProject = 'antigravity-workspace-510304',
+    [string]$GcpProject = $env:GOOGLE_CLOUD_PROJECT,
     [string]$GcpRegion = 'global',
     [string]$VdsHost = $env:CAMMUT_DEV_HOST,
     [string]$SshKey = $env:CAMMUT_DEV_KEY,
@@ -88,7 +88,7 @@ if ($tun) {
 }
 if (-not $VdsHost) { throw 'No memory tunnel running: start it, or pass -VdsHost user@host' }
 if (-not $SshKey) {
-    foreach ($cand in @('.ssh\arcrouter', '.ssh\id_ed25519_vds')) {
+    foreach ($cand in @('.ssh\id_ed25519', '.ssh\id_rsa')) {
         $p = Join-Path $env:USERPROFILE $cand
         if (Test-Path $p) { $SshKey = $p; break }
     }

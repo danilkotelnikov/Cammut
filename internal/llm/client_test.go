@@ -361,17 +361,19 @@ func TestRetryOnRateLimitThenFallbackWithTranslation(t *testing.T) {
 
 func TestBudgetIsReservedAtomicallyBeforeDispatch(t *testing.T) {
 	rg := newRig(t)
-	p1 := newProv(t, "openai", responder{hold: 300 * time.Millisecond, usage: [2]int{10, 10}})
+	p1 := newProv(t, "openai", responder{hold: 1200 * time.Millisecond, usage: [2]int{10, 10}})
 	rg.provider("p1", "openai", p1)
 	// one call can cost up to ceil(est_in) + 64*2 = ~150 micro-dollars; the budget fits three reservations, not four
 	rg.role("scribe", 16, 0, 500, "p1")
 	rg.start()
 	var wg sync.WaitGroup
+	start := make(chan struct{})
 	var ok, over atomic.Int64
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			<-start
 			res, err := rg.do("role:scribe", chatBody)
 			switch {
 			case err == nil:
@@ -384,6 +386,7 @@ func TestBudgetIsReservedAtomicallyBeforeDispatch(t *testing.T) {
 			}
 		}()
 	}
+	close(start)
 	wg.Wait()
 	if ok.Load() != 3 || over.Load() != 5 || p1.calls() != 3 {
 		t.Fatalf("admission must be atomic: ok=%d over=%d provider calls=%d", ok.Load(), over.Load(), p1.calls())

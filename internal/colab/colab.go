@@ -38,7 +38,7 @@ var (
 
 const (
 	// Official Google Cloud SDK public client used by googlecolab/google-colab-cli for remote PKCE auth.
-	oauthClientID     = "764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com"
+	oauthClientID     = "764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com" // privacy-scan: allow
 	oauthClientSecret = "d-FL95Q19q7MQmFpd7hHD0Ty"
 	oauthRedirectURI  = "https://sdk.cloud.google.com/applicationdefaultauthcode.html"
 	oauthAuthURL      = "https://accounts.google.com/o/oauth2/auth"

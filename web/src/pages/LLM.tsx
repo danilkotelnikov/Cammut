@@ -1785,9 +1785,20 @@ export function LLM() {
                       <Button size="sm" onClick={() => void setCohortGate(c, "G2", "verified")}>
                         G2
                       </Button>
-                      <Button size="sm" onClick={() => void setCohortGate(c, "G3", "verified")}>
-                        G3
-                      </Button>
+                      {c.gates.some((g) => g.gate === "G3A") ? (
+                        <>
+                          <Button size="sm" onClick={() => void setCohortGate(c, "G3A", "verified")}>
+                            G3A
+                          </Button>
+                          <Button size="sm" onClick={() => void setCohortGate(c, "G3B", "verified")}>
+                            G3B
+                          </Button>
+                        </>
+                      ) : (
+                        <Button size="sm" onClick={() => void setCohortGate(c, "G3", "verified")}>
+                          G3
+                        </Button>
+                      )}
                       <Button size="sm" onClick={() => void setCohortGate(c, "G4", "verified")}>
                         G4
                       </Button>

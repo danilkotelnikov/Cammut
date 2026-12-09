@@ -46,17 +46,21 @@ type Runner struct {
 }
 
 func NewRunner(opts Options) (*Runner, error) {
-	py := strings.TrimSpace(opts.PythonPath)
-	if py == "" {
-		py = "python3"
+	dl := strings.TrimSpace(opts.DownloadRoot)
+	if dl == "" {
+		dl = filepath.Join(os.TempDir(), "cammut-crawler-downloads")
 	}
+	py := ResolvePythonExecutable(opts.PythonPath)
 	sc := strings.TrimSpace(opts.EngineScript)
 	if sc == "" {
 		sc = "/opt/arc-crawler/py/crawler_engine.py"
 	}
-	dl := strings.TrimSpace(opts.DownloadRoot)
-	if dl == "" {
-		dl = filepath.Join(os.TempDir(), "cammut-crawler-downloads")
+	if _, err := os.Stat(sc); err != nil {
+		bundled, berr := EnsureBundledEngine(filepath.Join(dl, ".engine"))
+		if berr != nil {
+			return nil, fmt.Errorf("materialize embedded crawler engine: %w", berr)
+		}
+		sc = bundled
 	}
 	mc := opts.MaxConcurrent
 	if mc <= 0 || mc > 16 {
@@ -119,6 +123,7 @@ func (r *Runner) Exec(ctx context.Context, command string, payload map[string]an
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.TempDir(),
+		"USERPROFILE=" + os.TempDir(),
 		"PYTHONUTF8=1",
 		"PYTHONIOENCODING=utf-8",
 		"PYTHONDONTWRITEBYTECODE=1",

@@ -77,8 +77,8 @@ func bearerGuard(expected string, build func() *mcp.Server) (http.Handler, error
 func main() {
 	crawlerAddr := flag.String("crawler-listen", "127.0.0.1:8766", "loopback listen address for arc-crawler MCP")
 	arxloitAddr := flag.String("arxloit-listen", "127.0.0.1:8767", "loopback listen address for arxloit MCP")
-	pythonPath := flag.String("python", "/opt/arc-crawler/.venv/bin/python", "Python interpreter for crawler_engine.py")
-	engineScript := flag.String("engine", "/opt/arc-crawler/py/crawler_engine.py", "path to crawler_engine.py")
+	pythonPath := flag.String("python", "", "Python interpreter for crawler_engine.py (auto-detected when omitted)")
+	engineScript := flag.String("engine", "", "path to crawler_engine.py (uses embedded engine when omitted or absent)")
 	downloadRoot := flag.String("download-root", "/var/lib/cammut-data/downloads", "confined root for web_download and bioart_entry")
 	flag.Parse()
 

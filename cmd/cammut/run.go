@@ -34,7 +34,7 @@ import (
 )
 
 const usage = `usage: cammut <command>
-  setup    [-mode localhost|domain] [-domain FQDN] [-dir PATH] [-admin-user USER] [-token-label LABEL]
+  setup    [-mode localhost|domain] [-domain FQDN] [-tls-email ADDR] [-dir PATH] [-admin-user USER] [-token-label LABEL]
   serve    -db PATH -listen ADDR [-rate N] [-burst N]
   token    create -label L -scopes a/*,b/tool [-profile lazy|direct:UPSTREAM] | scopes -label L -scopes ... | list | revoke -label L
   upstream add -name N -url U [-bearer-env VAR] | list | rm -name N

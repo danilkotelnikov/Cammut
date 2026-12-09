@@ -44,7 +44,7 @@ if (-not $NoTunnel) {
         elseif ($cl -match '-o\s+(ProxyCommand=\S+)') { $proxyCmd = $Matches[1] }
     }
     if (-not $VdsHost) { throw 'No memory tunnel running: start it, or pass -VdsHost user@host' }
-    if (-not $SshKey) { $SshKey = Join-Path $env:USERPROFILE '.ssh\arcrouter' }
+    if (-not $SshKey) { $SshKey = Join-Path $env:USERPROFILE '.ssh\id_ed25519' }
     if (-not (Test-Path $SshKey)) { throw "SSH key not found: $SshKey" }
 
     # Reverse-forward loopback :Port and expose ONLY on memory-hindsight-1's private Docker bridge gateway (never 0.0.0.0)

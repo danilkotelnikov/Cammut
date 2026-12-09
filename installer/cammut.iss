@@ -39,6 +39,8 @@ var
   DomainPage: TInputQueryWizardPage;
 
 procedure InitializeWizard;
+var
+  ParamMode: String;
 begin
   ModePage := CreateInputOptionPage(wpSelectDir,
     'Hosting Mode', 'Choose how you want to host Cammut',
@@ -46,13 +48,21 @@ begin
     True, False);
   ModePage.Add('Localhost (http://127.0.0.1:7421 and http://cammut.localhost:7422/console/)');
   ModePage.Add('Custom Domain on this VM (https://your-domain.example)');
-  ModePage.Values[0] := True;
+  ParamMode := Lowercase(Trim(ExpandConstant('{param:MODE|}')));
+  if ParamMode = 'domain' then
+    ModePage.Values[1] := True
+  else
+    ModePage.Values[0] := True;
 
   DomainPage := CreateInputQueryPage(ModePage.ID,
-    'Custom Domain Configuration', 'Provide your domain and optional initial admin account',
-    'Enter the DNS domain pointing to this VM (leave Domain blank in Localhost mode).');
-  DomainPage.Add('Custom Domain (e.g. cammut.example.org):', False);
+    'Hosting & Admin Configuration', 'Provide your domain (when using Custom Domain mode) and optional initial admin account',
+    'One-time bootstrap credentials will be saved to %LOCALAPPDATA%\Cammut\initial-credentials.txt.');
+  DomainPage.Add('Custom Domain (required only in Custom Domain mode, e.g. cammut.example.org):', False);
+  DomainPage.Add('TLS Email for Let''s Encrypt ACME notices (optional, e.g. ops@example.org):', False);
   DomainPage.Add('Initial Admin Username (optional, e.g. admin):', False);
+  DomainPage.Values[0] := Trim(ExpandConstant('{param:DOMAIN|}'));
+  DomainPage.Values[1] := Trim(ExpandConstant('{param:TLSEMAIL|}'));
+  DomainPage.Values[2] := Trim(ExpandConstant('{param:ADMINUSER|}'));
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -75,7 +85,7 @@ end;
 
 function GetSetupParams(Param: String): String;
 var
-  ModeStr, DomStr, AdminStr, DataDir: String;
+  ModeStr, DomStr, EmailStr, AdminStr, DataDir: String;
 begin
   DataDir := ExpandConstant('{localappdata}\Cammut');
   if ModePage.Values[1] then
@@ -84,9 +94,12 @@ begin
     ModeStr := 'localhost';
   Result := 'setup -mode ' + ModeStr + ' -dir "' + DataDir + '" -bin-dir "' + ExpandConstant('{app}') + '" -token-label default-agent -non-interactive';
   DomStr := Trim(DomainPage.Values[0]);
+  EmailStr := Trim(DomainPage.Values[1]);
+  AdminStr := Trim(DomainPage.Values[2]);
   if (ModeStr = 'domain') and (DomStr <> '') then
     Result := Result + ' -domain "' + DomStr + '"';
-  AdminStr := Trim(DomainPage.Values[1]);
+  if (ModeStr = 'domain') and (EmailStr <> '') then
+    Result := Result + ' -tls-email "' + EmailStr + '"';
   if AdminStr <> '' then
     Result := Result + ' -admin-user "' + AdminStr + '"';
 end;

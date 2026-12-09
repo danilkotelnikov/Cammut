@@ -560,6 +560,12 @@ func TestExtractColabZoneAndRegionSOCKS5Prober(t *testing.T) {
 	if z := extractColabZone("gpu-g4-s-euw4a0-1ava3i2px35k5", ""); z != "europe-west4-a" {
 		t.Fatalf("expected europe-west4-a, got %q", z)
 	}
+	if z := extractColabZone("gpu-a100-hm-euw4a0-mho0qell32tb", ""); z != "europe-west4-a" {
+		t.Fatalf("expected europe-west4-a for High-RAM A100 -hm- slug, got %q", z)
+	}
+	if z := extractColabZone("gpu-a100-s-usc1c0-i6zcokasi57i", ""); z != "us-central1-c" {
+		t.Fatalf("expected us-central1-c for Standard A100 -s- slug, got %q", z)
+	}
 	if z := extractColabZone("gpu-l4-s-ass1a1-1o8c51d722gfc", ""); z != "asia-southeast1-a" {
 		t.Fatalf("expected asia-southeast1-a, got %q", z)
 	}

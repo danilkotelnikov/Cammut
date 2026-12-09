@@ -213,12 +213,30 @@ func TestParallelIsloCohortAndHumanGateG5(t *testing.T) {
 	if createCalls.Load() != 4 || deleteCalls.Load() != 4 {
 		t.Fatalf("expected 4 sandboxes created and torn down, got create=%d delete=%d", createCalls.Load(), deleteCalls.Load())
 	}
-	// Gate G1 should automatically transition to verified while G5 stays locked pending human confirmation.
+	// Gate G1 should automatically transition to verified while G0/G2/G3A/G3B/G4/G5 exist and G5 stays locked pending human confirmation.
+	if len(run.Gates) != 7 || run.Gates[0].Gate != "G0" || !strings.Contains(run.Gates[0].Title, "PR/remote-branch") {
+		t.Fatalf("expected 7 gates with G0 PR/remote-branch dedup, got %+v", run.Gates)
+	}
 	if run.Gates[1].Gate != "G1" || run.Gates[1].Status != "verified" {
 		t.Fatalf("expected Gate G1 verified, got %+v", run.Gates[1])
 	}
-	if run.Gates[5].Gate != "G5" || run.Gates[5].Status != "pending" {
-		t.Fatalf("expected Gate G5 locked pending, got %+v", run.Gates[5])
+	if run.Gates[2].Gate != "G2" || !strings.Contains(run.Gates[2].Title, "git log -S") {
+		t.Fatalf("expected Gate G2 commit-history disprover, got %+v", run.Gates[2])
+	}
+	if run.Gates[3].Gate != "G3A" || run.Gates[4].Gate != "G3B" {
+		t.Fatalf("expected split G3A and G3B gates, got %+v", run.Gates)
+	}
+	g5Idx := len(run.Gates) - 1
+	if run.Gates[g5Idx].Gate != "G5" || run.Gates[g5Idx].Status != "pending" {
+		t.Fatalf("expected Gate G5 locked pending, got %+v", run.Gates[g5Idx])
+	}
+
+	// Automated actor can update G3A and G3B, while G5 requires human console user sign-off.
+	if _, err := svc.UpdateGate(run.ID, "G3A", "verified", "Astra + Particle-1 cross-family check passed", "token", "agent-token"); err != nil {
+		t.Fatalf("expected UpdateGate G3A to succeed, got %v", err)
+	}
+	if _, err := svc.UpdateGate(run.ID, "G3B", "verified", "Arcee-Trinity ZDR HTTP/2 check passed", "token", "agent-token"); err != nil {
+		t.Fatalf("expected UpdateGate G3B to succeed, got %v", err)
 	}
 
 	// Non-human token/agent actor MUST NOT be able to mark Gate G5 verified.
@@ -234,8 +252,8 @@ func TestParallelIsloCohortAndHumanGateG5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("human G5 sign-off failed: %v", err)
 	}
-	if updated.Gates[5].Status != "verified" || updated.Gates[5].Actor != "operator" || !strings.Contains(updated.Gates[5].Note, "[evidence_sha256=") {
-		t.Fatalf("expected G5 verified by operator with evidence_sha256 tag, got %+v", updated.Gates[5])
+	if updated.Gates[g5Idx].Status != "verified" || updated.Gates[g5Idx].Actor != "operator" || !strings.Contains(updated.Gates[g5Idx].Note, "[evidence_sha256=") {
+		t.Fatalf("expected G5 verified by operator with evidence_sha256 tag, got %+v", updated.Gates[g5Idx])
 	}
 }
 
