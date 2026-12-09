@@ -16,3 +16,6 @@ internal/web/dist/*
 web/node_modules/
 site/node_modules/
 site/dist/
+
+python_install_*.log
+internal/crawler/Python/
