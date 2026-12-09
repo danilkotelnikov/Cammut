@@ -4,7 +4,7 @@
 
 # Cammut
 
-Cammut is one door for all the tools an AI agent uses. You register your MCP servers once, give each agent its own token, and the agent reaches everything through one address. It sees four small tools instead of hundreds: `cammut_servers`, `cammut_search`, `cammut_describe` and `cammut_call`.
+Cammut is one door for all the tools an AI agent uses. You register your MCP servers once, give each agent its own token, and the agent reaches everything through one address. Every connected upstream catalog folds behind four small tools: `cammut_servers`, `cammut_search`, `cammut_describe` and `cammut_call`.
 
 We built it because every agent had its own copy of every tool list and every secret. Now the secrets live in one place, each token sees only what it may use, and every call is logged.
 
@@ -26,7 +26,7 @@ The console is a small web page at `/console/` for tokens, servers, secrets and 
 
 Every Cammut release ships generalized, symbol-obfuscated binaries (`cammut` and `cammut-upstreams`) with the web console embedded. During installation you choose either **Custom Domain on a VM** (automatic HTTPS configuration + systemd/Docker units) or **Localhost** (loopback-only workstation mode) running the exact same code.
 
-### Option 1 — Linux VM (Custom Domain or Localhost) or macOS
+### Linux and macOS
 
 Unpack the release archive for your architecture (`amd64`, `arm64`, or `ppc64le`) and run the interactive installer:
 
@@ -45,7 +45,7 @@ sudo ./install.sh --mode domain --domain cammut.example.org --admin-user admin -
 ./install.sh --mode localhost --admin-user admin --non-interactive
 ```
 
-### Option 2 — Windows Installer (Graphical Setup or PowerShell)
+### Windows
 
 Run `Cammut-Setup-1.0.0-win-x64.exe` and select **Localhost** or **Custom Domain** in the Setup wizard, or unpack `cammut-1.0.0-windows-amd64.zip` and run:
 
@@ -53,7 +53,7 @@ Run `Cammut-Setup-1.0.0-win-x64.exe` and select **Localhost** or **Custom Domain
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-### Option 3 — Docker Compose
+### Docker Compose
 
 ```bash
 git clone <this repository> && cd cammut
