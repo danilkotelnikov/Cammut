@@ -85,6 +85,7 @@ func adminCmd(args []string, out io.Writer) error {
 	snapOut := fs.String("out", "", "db-snapshot: file to write (must not exist)")
 	purpose := fs.String("purpose", "", "secret set/policy: mcp-upstream-bearer | llm-provider-key | oauth-client | other")
 	hostsFlag := fs.String("hosts", "", "secret set/policy: comma-separated exact host names the secret may be sent to")
+	secretStdin := fs.Bool("stdin", false, "secret set: read secret value from standard input without terminal echo prompt")
 	snapKeep := fs.Int("keep", 0, "db-snapshot: keep only the newest N cammut-*.db files in the directory (0 = keep all)")
 	if err := fs.Parse(rest); err != nil {
 		return err
@@ -166,7 +167,7 @@ func adminCmd(args []string, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "linked GitHub login %s (numeric id %d) to %s\n", *login, id, *username)
 	case "secret":
-		return secretCmd(out, v, secretAction, secretName, *purpose, *hostsFlag)
+		return secretCmd(out, v, secretAction, secretName, *purpose, *hostsFlag, *secretStdin)
 	default:
 		return fmt.Errorf("admin: unknown subcommand %q", sub)
 	}
@@ -271,7 +272,7 @@ func parseHosts(csv string) []string {
 	return hs
 }
 
-func secretCmd(out io.Writer, v *vault.Vault, action, name, purpose, hostsCSV string) error {
+func secretCmd(out io.Writer, v *vault.Vault, action, name, purpose, hostsCSV string, fromStdin bool) error {
 	pol := vault.Policy{Purpose: purpose, Hosts: parseHosts(hostsCSV)}
 	switch action {
 	case "set":
@@ -284,7 +285,16 @@ func secretCmd(out io.Writer, v *vault.Vault, action, name, purpose, hostsCSV st
 				return fmt.Errorf("a new secret needs -purpose and -hosts: %w", err)
 			}
 		}
-		val, err := readPassword("Value for " + name + " (hidden): ")
+		var (
+			val string
+			err error
+		)
+		if fromStdin {
+			raw, rerr := io.ReadAll(io.LimitReader(os.Stdin, 65536))
+			val, err = strings.TrimRight(string(raw), "\r\n"), rerr
+		} else {
+			val, err = readPassword("Value for " + name + " (hidden): ")
+		}
 		if err != nil {
 			return err
 		}

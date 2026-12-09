@@ -3,12 +3,15 @@ import { api, ApiError, type Upstream } from "../api"
 import { secretNameFor } from "../format"
 import { Banner, type BannerStatus } from "../components/Banner"
 import { PlusIcon } from "../components/icons"
-import { Button, Confirm, Dialog, Menu, PageHead, Status, Switch, TextInput, type StatusKind } from "../kit"
+import { Button, Confirm, Dialog, Menu, PageHead, Status, Switch, Tag, TextInput, type StatusKind } from "../kit"
 
 const presets = [
   { label: "GitHub", name: "github", url: "https://api.githubcopilot.com/mcp/", secret: "GITHUB_PAT", header: "" },
   // Composio gives each MCP server its own address (…/v3/mcp/<server id>?user_id=…); finish it from the Composio dashboard.
   { label: "Composio", name: "composio", url: "https://backend.composio.dev/v3/mcp/", secret: "COMPOSIO_API_KEY", header: "x-api-key" },
+  { label: "AgentRun Cloud", name: "agentrun", url: "https://api.agentrun.ai/v2/mcp", secret: "AGENTRUN_API_KEY", header: "" },
+  { label: "Arc Crawler", name: "arc-crawler", url: "http://127.0.0.1:8766/mcp", secret: "ARC_CRAWLER_UPSTREAM_KEY", header: "" },
+  { label: "ArXloit", name: "arxloit", url: "http://127.0.0.1:8767/mcp", secret: "ARXLOIT_UPSTREAM_KEY", header: "" },
 ]
 
 const headerRe = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
@@ -327,7 +330,9 @@ export function Servers() {
                         {u.tools}
                       </td>
                       <td data-l="Key">
-                        {key ? (
+                        {u.builtin ? (
+                          <Tag>Built-in</Tag>
+                        ) : key ? (
                           <>
                             <span className="mono cm-small">{key}</span>
                             <br />
@@ -346,14 +351,22 @@ export function Servers() {
                         ) : null}
                       </td>
                       <td className="r">
-                        <Switch checked={u.enabled} onChange={(v) => void toggle(u, v)} label={`Enable ${u.name}`} />
+                        {u.builtin ? (
+                          <Tag>Always on</Tag>
+                        ) : (
+                          <Switch checked={u.enabled} onChange={(v) => void toggle(u, v)} label={`Enable ${u.name}`} />
+                        )}
                         <Menu
                           name={u.name}
-                          items={[
-                            { label: "Test connection", onSelect: () => void test(u.name) },
-                            { label: "Edit key", onSelect: () => setSecretFor(u) },
-                            { label: "Remove", onSelect: () => setRemoving(u) },
-                          ]}
+                          items={
+                            u.builtin
+                              ? [{ label: "Test connection", onSelect: () => void test(u.name) }]
+                              : [
+                                  { label: "Test connection", onSelect: () => void test(u.name) },
+                                  { label: "Edit key", onSelect: () => setSecretFor(u) },
+                                  { label: "Remove", onSelect: () => setRemoving(u) },
+                                ]
+                          }
                         />
                       </td>
                     </tr>

@@ -13,7 +13,7 @@ import { AgentSetup, readScopes, writeScopes } from "./AgentSetup"
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.tokens.list).mockResolvedValue([])
-  vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "https://cammut.example" })
+  vi.mocked(api.me).mockResolvedValue({ username: "operator", github_linked: false, site_origin: "https://cammut.example" })
 })
 
 describe("Agent Setup", () => {
@@ -28,7 +28,7 @@ describe("Agent Setup", () => {
   })
 
   it("fills the MCP endpoint from the server's site origin when the console is on the private tunnel, and keeps a hand-typed one", async () => {
-    vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "https://cammut.example" })
+    vi.mocked(api.me).mockResolvedValue({ username: "operator", github_linked: false, site_origin: "https://cammut.example" })
     const user = userEvent.setup()
     render(<AgentSetup />)
     const field = await screen.findByLabelText("MCP endpoint")
@@ -40,7 +40,7 @@ describe("Agent Setup", () => {
   })
 
   it("leaves the MCP endpoint empty when the server knows no site origin", async () => {
-    vi.mocked(api.me).mockResolvedValue({ username: "danil", github_linked: false, site_origin: "" })
+    vi.mocked(api.me).mockResolvedValue({ username: "operator", github_linked: false, site_origin: "" })
     render(<AgentSetup />)
     expect(await screen.findByLabelText("MCP endpoint")).toHaveValue("")
   })

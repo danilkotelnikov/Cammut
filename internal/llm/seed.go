@@ -18,8 +18,8 @@ func (r *Registry) Seed(ctx context.Context) error {
 		if err := p.Validate(); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO llm_providers(id,label,kind,preset,base_url,secret_name,enabled,allow_private,rpm,max_concurrent,profile,created_at) VALUES(?,?,?,?,?,?,?,0,?,?,'{}',?)`,
-			p.ID, p.Label, p.Kind, p.Preset, p.BaseURL, p.SecretName, b2i(p.Enabled), p.RPM, p.MaxConcurrent, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO llm_providers(id,label,kind,preset,base_url,secret_name,enabled,allow_private,rpm,max_concurrent,profile,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'{}',?)`,
+			p.ID, p.Label, p.Kind, p.Preset, p.BaseURL, p.SecretName, b2i(p.Enabled), b2i(p.AllowPrivate), p.RPM, p.MaxConcurrent, now); err != nil {
 			return err
 		}
 	}
@@ -42,6 +42,12 @@ func (r *Registry) Seed(ctx context.Context) error {
 		{"consolidator", gc1, 1, 20, 1_000_000, 4096, 8192},
 		{"judge", gc1, 1, 20, 500_000, 2048, 4096},
 		{"assistant", gc1, 1, 20, 1_000_000, 4096, 8192},
+		{"cyber-cli", gc1, 4, 60, 1_000_000, 2048, 8192},
+		{"cyber-triage", `[{"Provider":"gc","Model":"minimax-m2.7"},{"Provider":"gc","Model":"deepseek-v3.2"}]`, 4, 60, 2_000_000, 4096, 16384},
+		{"cyber-audit", `[{"Provider":"gc","Model":"deepseek-v3.2"},{"Provider":"gc","Model":"minimax-m2.7"}]`, 4, 40, 5_000_000, 8192, 32768},
+		{"cyber-judge-g3a", `[{"Provider":"gc","Model":"deepseek-v3.2"}]`, 2, 30, 3_000_000, 8192, 32768},
+		{"cyber-judge-g3b", `[{"Provider":"gc","Model":"deepseek-v3.2"}]`, 2, 30, 3_000_000, 8192, 32768},
+		{"cyber-judge", `[{"Provider":"gc","Model":"deepseek-v3.2"}]`, 2, 30, 3_000_000, 8192, 32768},
 		{"hindsight-retain", gc1, 2, 60, 3_000_000, 8192, 16384},
 		{"hindsight-reflect", gc1, 2, 30, 2_000_000, 8192, 16384},
 		{"hindsight-consolidate", gc1, 1, 30, 2_000_000, 8192, 16384},

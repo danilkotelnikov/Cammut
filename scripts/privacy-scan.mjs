@@ -84,8 +84,9 @@ export function scanText(text, deny, { binary = false } = {}) {
 
 function* walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP_DIRS.has(e.name)) continue;
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) yield* walk(p); } else if (e.isFile()) yield p;
+    if (e.isDirectory()) yield* walk(p); else if (e.isFile()) yield p;
   }
 }
 

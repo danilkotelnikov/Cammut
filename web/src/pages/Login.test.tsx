@@ -33,7 +33,7 @@ beforeEach(() => {
 })
 
 async function fill(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(await screen.findByLabelText("Username"), "danil")
+  await user.type(await screen.findByLabelText("Username"), "operator")
   await user.type(screen.getByLabelText("Password"), "correct horse battery")
   await user.type(screen.getByLabelText(/authenticator or recovery code/i), "123456")
 }
@@ -45,7 +45,7 @@ describe("Login", () => {
     renderLogin()
     await fill(user)
     await user.click(screen.getByRole("button", { name: "Sign in" }))
-    await waitFor(() => expect(api.login).toHaveBeenCalledWith("danil", "correct horse battery", "123456"))
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("operator", "correct horse battery", "123456"))
     await screen.findByText("servers page")
     expect(refresh).toHaveBeenCalled()
   })
@@ -60,11 +60,11 @@ describe("Login", () => {
     vi.mocked(api.login).mockResolvedValue({ ok: true })
     const user = userEvent.setup()
     renderLogin()
-    await user.type(await screen.findByLabelText("Username"), "danil")
+    await user.type(await screen.findByLabelText("Username"), "operator")
     await user.type(screen.getByLabelText("Password"), "correct horse battery")
     await user.type(screen.getByLabelText(/authenticator or recovery code/i), " 123 456 ")
     await user.click(screen.getByRole("button", { name: "Sign in" }))
-    await waitFor(() => expect(api.login).toHaveBeenCalledWith("danil", "correct horse battery", "123456"))
+    await waitFor(() => expect(api.login).toHaveBeenCalledWith("operator", "correct horse battery", "123456"))
   })
 
   it("cleans codes: digits lose their spaces, a recovery code is only trimmed", () => {
@@ -82,7 +82,7 @@ describe("Login", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }))
     await screen.findByText("Wrong username, password or code.")
     expect(screen.getByLabelText(/authenticator or recovery code/i)).toHaveValue("")
-    expect(screen.getByLabelText("Username")).toHaveValue("danil")
+    expect(screen.getByLabelText("Username")).toHaveValue("operator")
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
   })
 

@@ -3,6 +3,10 @@
 *.db-wal
 .superpowers/
 /cammut
+/cammut.exe
+/cammut-upstreams
+/cammut-upstreams.exe
+/build/
 go.mod.new
 go.sum.new
 .remote-cmd

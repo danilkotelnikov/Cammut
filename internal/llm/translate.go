@@ -82,6 +82,17 @@ func adaptOpenAI(body []byte, o PrepOpts, prof Profile) ([]byte, int, bool, erro
 	if prof.DropSampling {
 		delete(m, "temperature")
 		delete(m, "top_p")
+	} else {
+		if prof.Temperature != nil {
+			if _, has := m["temperature"]; !has {
+				m["temperature"] = marshal(*prof.Temperature)
+			}
+		}
+		if prof.TopP != nil {
+			if _, has := m["top_p"]; !has {
+				m["top_p"] = marshal(*prof.TopP)
+			}
+		}
 	}
 	if raw, ok := m["reasoning_effort"]; ok {
 		var e string
@@ -90,6 +101,32 @@ func adaptOpenAI(body []byte, o PrepOpts, prof Profile) ([]byte, int, bool, erro
 			delete(m, "reasoning_effort")
 		} else if e2 := clampEffort(e, prof); e2 != e {
 			m["reasoning_effort"] = marshal(e2)
+		}
+	} else if prof.ReasoningEffort != "" && !prof.StripReasoningEffort {
+		m["reasoning_effort"] = marshal(clampEffort(prof.ReasoningEffort, prof))
+	}
+	if prof.CompactToolOutput {
+		if rawMsgs, ok := m["messages"]; ok {
+			var msgs []map[string]json.RawMessage
+			if json.Unmarshal(rawMsgs, &msgs) == nil {
+				changed := false
+				for i := range msgs {
+					var role string
+					if r, ok := msgs[i]["role"]; ok {
+						_ = json.Unmarshal(r, &role)
+					}
+					if role == "tool" {
+						var content string
+						if c, ok := msgs[i]["content"]; ok && json.Unmarshal(c, &content) == nil && len(content) > 4000 {
+							msgs[i]["content"] = marshal(CompactToolPayload(content, 4000))
+							changed = true
+						}
+					}
+				}
+				if changed {
+					m["messages"] = marshal(msgs)
+				}
+			}
 		}
 	}
 	stream := false

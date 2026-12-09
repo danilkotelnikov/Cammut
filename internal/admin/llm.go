@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -48,7 +49,9 @@ func (h *handler) registerLLM(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/llm/models/{provider}/{model...}", h.guard(h.authed(h.llmModelPatch)))
 	mux.HandleFunc("GET /api/v1/llm/roles", h.authed(h.llmRoles))
 	mux.HandleFunc("PUT /api/v1/llm/roles/{role}", h.guard(h.authed(h.llmRolePut)))
+	mux.HandleFunc("POST /api/v1/llm/roles/{role}/promote", h.guard(h.authed(h.llmRolePromote)))
 	mux.HandleFunc("DELETE /api/v1/llm/roles/{role}", h.guard(h.authed(h.llmRoleDelete)))
+	mux.HandleFunc("POST /api/v1/llm/route-preview", h.guard(h.authed(h.llmRoutePreview)))
 	mux.HandleFunc("POST /api/v1/llm/test", h.guard(h.authed(h.llmTest)))
 	mux.HandleFunc("POST /api/v1/llm/qualify", h.guard(h.authed(h.llmQualifyStart)))
 	mux.HandleFunc("GET /api/v1/llm/qualify", h.authed(h.llmQualifyStatus))
@@ -625,6 +628,100 @@ func (h *handler) llmRoleDelete(w http.ResponseWriter, r *http.Request, u store.
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func (h *handler) llmRolePromote(w http.ResponseWriter, r *http.Request, u store.User) {
+	var in struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		Force    bool   `json:"force"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	roleName := r.PathValue("role")
+	if roleName == "direct" {
+		jsonErr(w, 400, "direct role caps direct model calls and does not take a chain")
+		return
+	}
+	if _, err := h.c.LLM.Reg.Model(in.Provider, in.Model); err != nil {
+		llmFail(h, w, err)
+		return
+	}
+	ro, err := h.c.LLM.Reg.Role(roleName)
+	if err != nil {
+		if !errors.Is(err, llm.ErrNotFound) {
+			llmFail(h, w, err)
+			return
+		}
+		ro = llm.Role{
+			Role:             roleName,
+			MaxConcurrent:    2,
+			RPM:              30,
+			DailyBudgetMicro: 2_000_000,
+			DefaultMaxTokens: 4096,
+			MaxOutputTokens:  16384,
+		}
+	}
+	head := llm.Ref{Provider: in.Provider, Model: in.Model}
+	next := []llm.Ref{head}
+	for _, ref := range ro.Chain {
+		if ref != head {
+			next = append(next, ref)
+		}
+	}
+	ro.Chain = next
+	if !in.Force {
+		if err := h.c.LLM.Reg.QualificationGate(roleName, ro.Chain); err != nil {
+			llmFail(h, w, err)
+			return
+		}
+	}
+	err = h.c.LLM.Reg.PutRole(ro)
+	target := roleName + " primary -> " + in.Provider + "/" + in.Model
+	if in.Force {
+		target += " (force)"
+	}
+	h.llmAudit(r, u, "llm.role.promote", target, err)
+	if err != nil {
+		llmFail(h, w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (h *handler) llmRoutePreview(w http.ResponseWriter, r *http.Request, u store.User) {
+	var in struct {
+		Prompt    string `json:"prompt"`
+		StageHint string `json:"stage_hint"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	body, _ := json.Marshal(map[string]any{
+		"model": "auto",
+		"messages": []map[string]string{
+			{"role": "user", "content": in.Prompt},
+		},
+	})
+	res, dec, err := h.c.LLM.Reg.ResolveAuto("auto", body, in.StageHint)
+	chain := make([]string, 0, len(res.Chain))
+	for _, t := range res.Chain {
+		chain = append(chain, t.Provider.ID+"/"+t.Model.ModelID)
+	}
+	out := map[string]any{
+		"stage":          dec.Stage,
+		"resolved_role":  dec.ResolvedRole,
+		"reason":         dec.Reason,
+		"est_tokens":     dec.EstTokens,
+		"fallback_roles": dec.FallbackRoles,
+		"chain":          chain,
+		"usable":         err == nil && len(chain) > 0,
+	}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	writeJSON(w, 200, out)
 }
 
 func (h *handler) targetOf(provider, model string) (llm.Target, error) {

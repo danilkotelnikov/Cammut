@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -41,10 +42,64 @@ func ValidModelID(s string) bool    { return modelRe.MatchString(s) }
 
 // Profile adapts requests to one provider or model: the knobs that differ between "OpenAI-compatible" servers.
 type Profile struct {
-	MaxTokensParam       string `json:"max_tokens_param,omitempty"`       // "" or "max_tokens" | "max_completion_tokens"
-	DropSampling         bool   `json:"drop_sampling,omitempty"`          // omit temperature and top_p
-	ReasoningEffortFloor string `json:"reasoning_effort_floor,omitempty"` // "minimal" (and "none") is raised to this value
-	StripReasoningEffort bool   `json:"strip_reasoning_effort,omitempty"`
+	MaxTokensParam       string   `json:"max_tokens_param,omitempty"`       // "" or "max_tokens" | "max_completion_tokens"
+	DropSampling         bool     `json:"drop_sampling,omitempty"`          // omit temperature and top_p
+	ReasoningEffort      string   `json:"reasoning_effort,omitempty"`       // default effort: "" | "minimal" | "low" | "medium" | "high" | "xhigh"
+	ReasoningEffortFloor string   `json:"reasoning_effort_floor,omitempty"` // "minimal" (and "none") is raised to this value
+	StripReasoningEffort bool     `json:"strip_reasoning_effort,omitempty"`
+	Temperature          *float64 `json:"temperature,omitempty"`         // optional model/provider default temperature (0..2)
+	TopP                 *float64 `json:"top_p,omitempty"`               // optional model/provider default top_p (0..1]
+	CompactToolOutput    bool     `json:"compact_tool_output,omitempty"` // compact verbose tool_result payloads (>4 KiB) with SHA-256 digest
+}
+
+func validEffort(e string) bool {
+	switch e {
+	case "", "none", "minimal", "low", "medium", "high", "xhigh":
+		return true
+	default:
+		return false
+	}
+}
+
+// Validate checks profile field bounds.
+func (p Profile) Validate() error {
+	switch p.MaxTokensParam {
+	case "", "max_tokens", "max_completion_tokens":
+	default:
+		return bad("unknown max_tokens_param")
+	}
+	if !validEffort(p.ReasoningEffort) {
+		return bad("unknown reasoning_effort %q", p.ReasoningEffort)
+	}
+	if !validEffort(p.ReasoningEffortFloor) {
+		return bad("unknown reasoning_effort_floor %q", p.ReasoningEffortFloor)
+	}
+	if p.Temperature != nil && (math.IsNaN(*p.Temperature) || *p.Temperature < 0 || *p.Temperature > 2) {
+		return bad("temperature must be between 0 and 2")
+	}
+	if p.TopP != nil && (math.IsNaN(*p.TopP) || *p.TopP <= 0 || *p.TopP > 1) {
+		return bad("top_p must be in (0, 1]")
+	}
+	return nil
+}
+
+func ptrFloatEq(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// Equal compares two profiles by value (handling float pointers cleanly).
+func (p Profile) Equal(o Profile) bool {
+	return p.MaxTokensParam == o.MaxTokensParam &&
+		p.DropSampling == o.DropSampling &&
+		p.ReasoningEffort == o.ReasoningEffort &&
+		p.ReasoningEffortFloor == o.ReasoningEffortFloor &&
+		p.StripReasoningEffort == o.StripReasoningEffort &&
+		p.CompactToolOutput == o.CompactToolOutput &&
+		ptrFloatEq(p.Temperature, o.Temperature) &&
+		ptrFloatEq(p.TopP, o.TopP)
 }
 
 // Merge returns p overridden by the non-zero fields of o.
@@ -53,10 +108,22 @@ func (p Profile) Merge(o Profile) Profile {
 		p.MaxTokensParam = o.MaxTokensParam
 	}
 	p.DropSampling = p.DropSampling || o.DropSampling
+	if o.ReasoningEffort != "" {
+		p.ReasoningEffort = o.ReasoningEffort
+	}
 	if o.ReasoningEffortFloor != "" {
 		p.ReasoningEffortFloor = o.ReasoningEffortFloor
 	}
 	p.StripReasoningEffort = p.StripReasoningEffort || o.StripReasoningEffort
+	if o.Temperature != nil {
+		v := *o.Temperature
+		p.Temperature = &v
+	}
+	if o.TopP != nil {
+		v := *o.TopP
+		p.TopP = &v
+	}
+	p.CompactToolOutput = p.CompactToolOutput || o.CompactToolOutput
 	return p
 }
 
@@ -128,10 +195,8 @@ func (p Provider) Validate() error {
 	if p.RPM < 0 || p.RPM > 100000 || p.MaxConcurrent < 0 || p.MaxConcurrent > 256 {
 		return bad("rpm 0-100000 and concurrency 0-256")
 	}
-	switch p.Profile.MaxTokensParam {
-	case "", "max_tokens", "max_completion_tokens":
-	default:
-		return bad("unknown max_tokens_param")
+	if err := p.Profile.Validate(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -206,7 +271,7 @@ func (r *Registry) PutProvider(p Provider) error {
 		return err
 	}
 	prof, _ := json.Marshal(p.Profile)
-	if old, err := r.Provider(p.ID); err == nil && (old.BaseURL != p.BaseURL || old.Kind != p.Kind || old.Profile != p.Profile) {
+	if old, err := r.Provider(p.ID); err == nil && (old.BaseURL != p.BaseURL || old.Kind != p.Kind || !old.Profile.Equal(p.Profile)) {
 		// another endpoint, protocol or request shaping is not the service that was qualified
 		_, _ = r.db.Exec(`DELETE FROM llm_qual WHERE provider_id=?`, p.ID)
 	}
@@ -298,14 +363,20 @@ func (r *Registry) PutModel(m Model) error {
 	if !idRe.MatchString(m.ProviderID) || !modelRe.MatchString(m.ModelID) {
 		return bad("provider id or model id has a bad shape")
 	}
+	if m.Context < 0 || m.Context > 10_000_000 {
+		return bad("context tokens must be between 0 and 10,000,000")
+	}
 	if m.PriceKnown && (m.PriceInMicro < 0 || m.PriceOutMicro < 0) {
 		return bad("prices cannot be negative")
+	}
+	if err := m.Profile.Validate(); err != nil {
+		return err
 	}
 	if m.Source == "" {
 		m.Source = "manual"
 	}
 	prof, _ := json.Marshal(m.Profile)
-	if old, err := r.Model(m.ProviderID, m.ModelID); err == nil && old.Profile != m.Profile {
+	if old, err := r.Model(m.ProviderID, m.ModelID); err == nil && !old.Profile.Equal(m.Profile) {
 		_, _ = r.db.Exec(`DELETE FROM llm_qual WHERE provider_id=? AND model_id=?`, m.ProviderID, m.ModelID)
 	}
 	_, err := r.db.Exec(`INSERT INTO llm_models(provider_id,model_id,label,context,price_in_micro,price_out_micro,enabled,available,source,profile) VALUES(?,?,?,?,?,?,?,?,?,?)
@@ -493,6 +564,10 @@ func (r *Registry) target(ref Ref) (Target, bool) {
 func (r *Registry) Resolve(spec string) (Resolved, error) {
 	if spec == "" || strings.ContainsAny(spec, " \t\r\n") || len(spec) > 200 {
 		return Resolved{}, bad("model must be role:<name>, <provider>/<model> or a model id")
+	}
+	if spec == "auto" || spec == "role:auto" {
+		res, _, err := r.ResolveAuto(spec, nil, "")
+		return res, err
 	}
 	if rest, ok := strings.CutPrefix(spec, "role:"); ok {
 		if rest == "" {

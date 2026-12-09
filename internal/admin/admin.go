@@ -10,12 +10,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"cammut/internal/auth"
 	"cammut/internal/clientip"
+	"cammut/internal/colab"
+	"cammut/internal/library"
 	"cammut/internal/memory"
 	"cammut/internal/oauth"
+	"cammut/internal/orchestrator"
 	"cammut/internal/service"
 	"cammut/internal/store"
 	"cammut/internal/vault"
@@ -41,14 +45,21 @@ type Config struct {
 	GitHub        func() *auth.GitHub           // nil, or returning nil, means GitHub login is not configured
 	Memory        *memory.Service               // nil leaves the /api/v1/memory routes unmounted
 	OAuth         *oauth.Service                // nil leaves the /api/v1/oauth routes unmounted
+	Colab         *colab.Service                // nil leaves the /api/v1/colab routes unmounted
+	Library       *library.Service              // nil leaves the /api/v1/library routes unmounted
+	Orchestrator  *orchestrator.Service         // nil leaves the /api/v1/orchestrator routes unmounted
 	ArchiveAlerts func() (ArchiveAlerts, error) // nil leaves /api/v1/archive/alerts unmounted
 	LLM           *LLMConfig                    // nil leaves the /api/v1/llm routes unmounted
+	Hindsight     *HindsightConfig              // optional overrides; nil uses the "hindsight" upstream or HINDSIGHT_URL
+	AgentRun      *AgentRunConfig               // optional overrides; nil uses AGENTRUN_BASE_URL (default https://api.agentrun.ai/v2) and vaulted/env keys
 	Log           *slog.Logger
 }
 
 type handler struct {
-	c   Config
-	llm *llmState
+	c         Config
+	llm       *llmState
+	hsMu      sync.Mutex
+	hsMCPBank string
 }
 
 func New(c Config) http.Handler {
@@ -82,8 +93,19 @@ func New(c Config) http.Handler {
 	if c.Memory != nil {
 		h.registerMemory(mux)
 	}
+	h.registerHindsight(mux)
+	h.registerAgentRun(mux)
 	if c.OAuth != nil {
 		h.registerOAuth(mux)
+	}
+	if c.Colab != nil {
+		h.registerColab(mux)
+	}
+	if c.Library != nil {
+		h.registerLibrary(mux)
+	}
+	if c.Orchestrator != nil {
+		h.registerOrchestrator(mux)
 	}
 	if c.ArchiveAlerts != nil {
 		mux.HandleFunc("GET /api/v1/archive/alerts", h.authed(h.archiveAlerts))

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -55,7 +56,11 @@ func LoadKey(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vault key: %w", err)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
+	if runtime.GOOS == "windows" {
+		if info.Mode().Perm()&0o222 != 0 {
+			return nil, fmt.Errorf("vault key %s is writable (mode %v); use read-only mode 0400", path, info.Mode().Perm())
+		}
+	} else if info.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("vault key %s is accessible by group or others (mode %v); use 0400", path, info.Mode().Perm())
 	}
 	key, err := os.ReadFile(path)

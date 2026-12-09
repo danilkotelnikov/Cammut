@@ -278,8 +278,11 @@ func ValidateUpstream(u Upstream) error {
 	if !nameRe.MatchString(u.Name) {
 		return fmt.Errorf("invalid upstream name %q (lowercase letters, digits, '-')", u.Name)
 	}
-	if u.Name == "llm" {
+	switch u.Name {
+	case "llm":
 		return fmt.Errorf("the upstream name %q is reserved for the LLM gateway (its scopes are llm/...)", u.Name)
+	case "colab", "library", "memory":
+		return fmt.Errorf("the upstream name %q is reserved for the built-in Cammut %s upstream (its scopes are %s/...)", u.Name, u.Name, u.Name)
 	}
 	pu, err := url.Parse(u.URL)
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
@@ -477,4 +480,21 @@ func (s *Store) PruneAudit(before time.Time) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+func (s *Store) GetMeta(key string) (string, bool, error) {
+	var val string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key=?`, key).Scan(&val)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return val, true, nil
+}
+
+func (s *Store) PutMeta(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
 }

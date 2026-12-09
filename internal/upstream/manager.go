@@ -49,8 +49,9 @@ type Manager struct {
 	conns    map[string]*mcp.ClientSession
 	cache    map[string]cached
 	fails    map[string]failure
-	flights  map[string]chan struct{} // tool-list refreshes in progress, closed when done
-	locals   map[string]func(context.Context) (*mcp.ClientSession, error)
+	flights       map[string]chan struct{} // tool-list refreshes in progress, closed when done
+	locals        map[string]func(context.Context) (*mcp.ClientSession, error)
+	localTimeouts map[string]time.Duration
 }
 
 type metaKey struct{}
@@ -69,16 +70,27 @@ func NewManager(getenv func(string) string) *Manager {
 		getenv: getenv, ttl: time.Minute, timeout: 30 * time.Second, listTimeout: 8 * time.Second, backoff: 10 * time.Second,
 		specs: map[string]store.Upstream{}, conns: map[string]*mcp.ClientSession{},
 		cache: map[string]cached{}, fails: map[string]failure{}, flights: map[string]chan struct{}{},
-		locals: map[string]func(context.Context) (*mcp.ClientSession, error){},
+		locals:        map[string]func(context.Context) (*mcp.ClientSession, error){},
+		localTimeouts: map[string]time.Duration{},
 	}
 }
 
 // SetLocal mounts an in-process upstream. It is listed by Names/Has like any other, reached through connect instead
 // of HTTP, survives Set, and wins over a stored upstream of the same name.
 func (m *Manager) SetLocal(name string, connect func(ctx context.Context) (*mcp.ClientSession, error)) {
+	m.SetLocalWithTimeout(name, 0, connect)
+}
+
+// SetLocalWithTimeout mounts an in-process upstream with a custom per-call timeout (0 keeps the manager default).
+func (m *Manager) SetLocalWithTimeout(name string, timeout time.Duration, connect func(ctx context.Context) (*mcp.ClientSession, error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.locals[name] = connect
+	if timeout > 0 {
+		m.localTimeouts[name] = timeout
+	} else {
+		delete(m.localTimeouts, name)
+	}
 	m.specs[name] = store.Upstream{Name: name, URL: "local:" + name, Enabled: true}
 }
 
@@ -129,6 +141,26 @@ func (m *Manager) Has(name string) bool {
 	defer m.mu.Unlock()
 	_, ok := m.specs[name]
 	return ok
+}
+
+// IsLocal reports whether name is a built-in in-process upstream registered via SetLocal.
+func (m *Manager) IsLocal(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.locals[name]
+	return ok
+}
+
+// LocalNames returns the sorted names of all built-in in-process upstreams.
+func (m *Manager) LocalNames() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, 0, len(m.locals))
+	for n := range m.locals {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ErrSecretNotAllowed: the secret exists but its purpose or host list does not allow this destination.
@@ -353,8 +385,12 @@ func (m *Manager) Call(ctx context.Context, up, tool string, args json.RawMessag
 	meta, _ := ctx.Value(metaKey{}).(map[string]any)
 	m.mu.Lock()
 	_, local := m.locals[up]
+	callTimeout := m.timeout
+	if lt := m.localTimeouts[up]; lt > 0 {
+		callTimeout = lt
+	}
 	m.mu.Unlock()
-	ctx, cancel := detach(ctx, m.timeout)
+	ctx, cancel := detach(ctx, callTimeout)
 	defer cancel()
 	var arguments any
 	if len(args) > 0 && string(args) != "null" {

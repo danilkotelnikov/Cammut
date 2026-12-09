@@ -2,7 +2,7 @@ name: cammut
 services:
   cammut:
     build: ..
-    image: cammut:0.4.0
+    image: cammut:1.0.0
     network_mode: host            # reaches Hindsight on the host loopback; listens on loopback only
     restart: unless-stopped
     command:

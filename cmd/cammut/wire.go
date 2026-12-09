@@ -14,9 +14,12 @@ import (
 	"cammut/internal/admin"
 	"cammut/internal/archive"
 	"cammut/internal/auth"
+	"cammut/internal/colab"
+	"cammut/internal/library"
 	"cammut/internal/llm"
 	"cammut/internal/memory"
 	"cammut/internal/oauth"
+	"cammut/internal/orchestrator"
 	"cammut/internal/service"
 	"cammut/internal/store"
 	"cammut/internal/upstream"
@@ -33,6 +36,9 @@ type adminParts struct {
 	alert      func() (admin.ArchiveAlerts, error) // set by serve once the archive store exists; nil leaves the route off
 	siteOrigin string                              // -site-origin, passed to both console listeners
 	oauth      *oauth.Service                      // one service for both console listeners (and the public OAuth endpoints)
+	colab      *colab.Service                      // multi-account Colab Pro+ engine shared across console and MCP
+	library    *library.Service                    // Library-1M, Cammuteur-R1 reranker, tree-scorer, and CRSI SIM store
+	orch       *orchestrator.Service               // parallel sandbox orchestrator across Compute-3 Colab, Islo, and AgentRun
 	llm        *llmParts                           // set by serve once the LLM gateway is built; nil leaves the console routes off
 }
 
@@ -48,6 +54,20 @@ func (p *adminParts) llmConfig() *admin.LLMConfig {
 		return nil
 	}
 	return &admin.LLMConfig{Reg: p.llm.reg, Client: p.llm.client}
+}
+
+func (p *adminParts) hindsightConfig() *admin.HindsightConfig {
+	return &admin.HindsightConfig{
+		UpstreamName: "hindsight",
+		BaseURL:      strings.TrimSpace(os.Getenv("HINDSIGHT_URL")),
+		DefaultBank:  strings.TrimSpace(os.Getenv("HINDSIGHT_BANK")),
+	}
+}
+
+func (p *adminParts) agentRunConfig() *admin.AgentRunConfig {
+	return &admin.AgentRunConfig{
+		BaseURL: strings.TrimSpace(os.Getenv("AGENTRUN_BASE_URL")),
+	}
 }
 
 // buildLLM seeds the registry, runs the one-time secret-policy backfill (after seeding, so provider keys get their
@@ -87,7 +107,24 @@ func buildAdmin(st *store.Store, mgr *upstream.Manager, keyPath string) (*adminP
 	if err != nil {
 		return nil, err
 	}
-	return &adminParts{auth: a, svc: service.New(st, mgr, v, os.Getenv), vault: v, oauth: oauth.New(st)}, nil
+	colabSvc := colab.New(colab.Options{Store: st, Vault: v})
+	libSvc, err := library.New(library.Options{
+		DB:          st.DB(),
+		RerankerURL: os.Getenv("CAMMUT_RERANK_URL"),
+		TEIURL:      os.Getenv("CAMMUT_TEI_URL"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	orchSvc, err := orchestrator.New(orchestrator.Options{
+		DB:            st.DB(),
+		Colab:         colabSvc,
+		ResolveSecret: vaultSecretFor(v),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &adminParts{auth: a, svc: service.New(st, mgr, v, os.Getenv), vault: v, oauth: oauth.New(st), colab: colabSvc, library: libSvc, orch: orchSvc}, nil
 }
 
 func (p *adminParts) lookup(name string) string {
@@ -148,7 +185,8 @@ func privateOrigins(addr string) []string {
 func privateHandler(p *adminParts, addr string, log *slog.Logger) http.Handler {
 	api := admin.New(admin.Config{
 		Auth: p.auth, Svc: p.svc, Throttle: auth.NewThrottle(nil), Origins: privateOrigins(addr), SiteOrigin: p.siteOrigin,
-		Private: true, LoginEnabled: true, Memory: p.mem, OAuth: p.oauth, ArchiveAlerts: p.alert, LLM: p.llmConfig(), Log: log,
+		Private: true, LoginEnabled: true, Memory: p.mem, OAuth: p.oauth, Colab: p.colab, Library: p.library, Orchestrator: p.orch, ArchiveAlerts: p.alert, LLM: p.llmConfig(),
+		Hindsight: p.hindsightConfig(), AgentRun: p.agentRunConfig(), Log: log,
 	})
 	// Every peer of this listener is loopback, so a forwarded-for header here is set by the client itself:
 	// believing it would hand any local process a fresh login allowance per request and forge the audit address.
@@ -167,7 +205,7 @@ func newServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr: addr, Handler: h,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second,
-		WriteTimeout: 120 * time.Second, IdleTimeout: 120 * time.Second,
+		WriteTimeout: 330 * time.Second, IdleTimeout: 120 * time.Second,
 	}
 }
 

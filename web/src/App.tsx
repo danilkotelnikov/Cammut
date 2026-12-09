@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import { AuthProvider, useAuth } from "./auth"
 import { Layout } from "./components/Layout"
 import { rememberNext } from "./next"
+import { AgentRun } from "./pages/AgentRun"
 import { Apps } from "./pages/Apps"
 import { Audit } from "./pages/Audit"
 import { AgentSetup } from "./pages/AgentSetup"
@@ -36,6 +37,7 @@ export function App() {
             <Route path="servers" element={<Servers />} />
             <Route path="tokens" element={<Tokens />} />
             <Route path="memory" element={<Memory />} />
+            <Route path="agentrun" element={<AgentRun />} />
             <Route path="apps" element={<Apps />} />
             <Route path="llm" element={<LLM />} />
             <Route path="agent-setup" element={<AgentSetup />} />
