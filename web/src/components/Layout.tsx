@@ -5,12 +5,13 @@ import { AsCube } from "../brand/AsCube"
 import { Button } from "../kit"
 import { toggleTheme, currentTheme } from "../theme"
 import { CommandPalette, type Command } from "./CommandPalette"
-import { AppsIcon, KeyIcon, ListIcon, LogoutIcon, MemoryIcon, MenuIcon, MoonIcon, PlugIcon, SearchIcon, ServerIcon, ShuffleIcon, SunIcon } from "./icons"
+import { AppsIcon, BotIcon, KeyIcon, ListIcon, LogoutIcon, MemoryIcon, MenuIcon, MoonIcon, PlugIcon, SearchIcon, ServerIcon, ShuffleIcon, SunIcon } from "./icons"
 
 const links: { to: string; label: string; icon: ReactNode }[] = [
   { to: "/servers", label: "Servers", icon: <ServerIcon /> },
   { to: "/tokens", label: "Tokens", icon: <KeyIcon /> },
   { to: "/memory", label: "Memory", icon: <MemoryIcon /> },
+  { to: "/agentrun", label: "AgentRun", icon: <BotIcon /> },
   { to: "/apps", label: "Apps", icon: <AppsIcon /> },
   { to: "/llm", label: "LLM", icon: <ShuffleIcon /> },
   { to: "/agent-setup", label: "Agent setup", icon: <PlugIcon /> },

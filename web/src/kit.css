@@ -163,6 +163,7 @@ code, pre, .mono { font-family: "Geist Mono", ui-monospace, "Cascadia Mono", Con
 .cm-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--cm-accent); }
 .cm-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .cm-bar .cm-field { flex: 1 1 150px; max-width: 240px; }
+.cm-bar .cm-field.grow { flex: 2 1 260px; max-width: 460px; }
 .cm-form { display: flex; flex-direction: column; gap: 14px; }
 .cm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .cm-actions.split { justify-content: space-between; }
@@ -214,8 +215,11 @@ code, pre, .mono { font-family: "Geist Mono", ui-monospace, "Cascadia Mono", Con
 .cm-card > .cm-cardh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; }
 .cm-card > .cm-cardh h2 { margin: 0; font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .cm-card > .cm-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
-.cm-card > .cm-cardh + .cm-body, .cm-card > .cm-cardh + .cm-rowline { border-top: 1px solid var(--cm-border); }
-.cm-scroll { border-radius: 10px; }
+.cm-card > .cm-cardh + .cm-body, .cm-card > .cm-cardh + .cm-rowline, .cm-card > .cm-cardh + .cm-scroll { border-top: 1px solid var(--cm-border); }
+.cm-scroll { overflow-x: auto; border-radius: 10px; }
+.cm-card > .cm-cardh + .cm-scroll { border-top-left-radius: 0; border-top-right-radius: 0; }
+.cm-card > .cm-cardh + .cm-scroll .cm-tbl thead th:first-child,
+.cm-card > .cm-cardh + .cm-scroll .cm-tbl thead th:last-child { border-radius: 0; }
 .cm-tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cm-tbl thead th { padding: 10px 16px; text-align: left; font-size: 13px; font-weight: 500; color: var(--cm-muted); background: var(--cm-surface-2); border-bottom: 1px solid var(--cm-border); white-space: nowrap; }
 .cm-tbl thead th:first-child { border-top-left-radius: 10px; }
@@ -232,7 +236,9 @@ code, pre, .mono { font-family: "Geist Mono", ui-monospace, "Cascadia Mono", Con
 .cm-tbl .sub { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--cm-muted); }
 .cm-tbl .when { white-space: nowrap; color: var(--cm-text-2); }
 .cm-tbl .body { margin: 8px 0 6px; white-space: pre-wrap; font-size: 14px; color: var(--cm-text-2); max-width: 62ch; }
+.cm-tbl td.wrap { white-space: normal; overflow-wrap: anywhere; max-width: 280px; }
 .cm-rowline { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--cm-border); font-size: 14.5px; }
+.cm-rowline > .cm-field { min-width: 220px; max-width: 280px; }
 .cm-card > .cm-rowline:first-child { border-top: 0; }
 .cm-rowline > .k { font-size: 13px; font-weight: 500; color: var(--cm-muted); }
 .cm-rowline > .v { min-width: 0; overflow-wrap: anywhere; }
@@ -318,6 +324,14 @@ a.cm-link { display: inline-block; padding: 2px 0; color: var(--link); text-deco
 .cm-solo .cm-list2 li:first-child { border-top: 0; }
 .cm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cm-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cm-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.cm-metric { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--cm-surface); border: 1px solid var(--cm-border); border-radius: 10px; box-shadow: var(--cm-shadow); }
+.cm-metric .k { font-size: 12.5px; font-weight: 500; color: var(--cm-muted); }
+.cm-metric .v { font-size: 20px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--cm-text); }
+.cm-metric .s { font-size: 12px; color: var(--cm-muted); }
+.cm-chipbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--cm-border-strong); border-radius: 8px; background: var(--cm-surface); color: var(--cm-text-2); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.cm-chipbtn:hover { background: var(--cm-hover); }
+.cm-chipbtn[aria-pressed="true"] { background: var(--cm-cur-bg); border-color: var(--cm-accent); color: var(--cm-text); font-weight: 600; }
 
 /* Narrow windows: the side bar becomes a top bar with a menu, and a table row becomes a small card. */
 @media (max-width: 900px) {

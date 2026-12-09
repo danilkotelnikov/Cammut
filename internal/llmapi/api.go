@@ -151,9 +151,22 @@ func (a *api) chat(w http.ResponseWriter, r *http.Request, proto string) {
 		writeErr(w, proto, 400, "invalid_request", "the body must be a JSON object with a model", 0)
 		return
 	}
-	// The route is resolved once, authorized, and then run as exactly that snapshot.
-	res, err := a.d.Reg.Resolve(head.Model)
+	// The route is resolved once, filtered by principal entitlement, authorized, and then run as exactly that snapshot.
+	isAuto := head.Model == "auto" || head.Model == "role:auto"
+	hasAutoBundle := allowed(tok, scopeRole("auto"))
+	canUseRole := func(roleName string) bool {
+		if allowed(tok, scopeRole(roleName)) {
+			return true
+		}
+		return hasAutoBundle && llm.IsAutoRoutableRole(roleName)
+	}
+	res, dec, err := a.d.Reg.ResolveAutoFor(head.Model, body, r.Header.Get("X-Cammut-Stage"), canUseRole)
 	if err != nil {
+		if errors.Is(err, llm.ErrAutoForbidden) {
+			writeErr(w, proto, 403, "permission_denied", "this token may not use that stage or model", 0)
+			a.audit(tok, r, "role:auto", false, "forbidden", started)
+			return
+		}
 		var ce *llm.CallError
 		switch {
 		case errors.Is(err, llm.ErrNoRoute), errors.Is(err, llm.ErrNotFound):
@@ -178,7 +191,13 @@ func (a *api) chat(w http.ResponseWriter, r *http.Request, proto string) {
 	} else {
 		label = "role:" + label
 	}
-	if !authorize(tok, res) {
+	var authorized bool
+	if isAuto {
+		authorized = res.Role != "" && canUseRole(res.Role)
+	} else {
+		authorized = authorize(tok, res)
+	}
+	if !authorized {
 		writeErr(w, proto, 403, "permission_denied", "this token may not use that model", 0)
 		a.audit(tok, r, label, false, "forbidden", started)
 		return
@@ -203,6 +222,15 @@ func (a *api) chat(w http.ResponseWriter, r *http.Request, proto string) {
 	defer result.Body.Close()
 	w.Header().Set("Content-Type", result.Header.Get("Content-Type"))
 	w.Header().Set("X-Cammut-Request-Id", result.RequestID)
+	if res.Role != "" {
+		w.Header().Set("X-Cammut-Routed-Role", res.Role)
+	}
+	if result.Target.Provider.ID != "" && result.Target.Model.ModelID != "" {
+		w.Header().Set("X-Cammut-Routed-Target", result.Target.Provider.ID+"/"+result.Target.Model.ModelID)
+	}
+	if isAuto && dec.Stage != "" {
+		w.Header().Set("X-Cammut-Routed-Stage", dec.Stage)
+	}
 	if result.BestEffortJSON {
 		w.Header().Set("X-Cammut-Structured", "best-effort")
 	}
@@ -257,12 +285,19 @@ func (a *api) models(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ids []string
+	hasAnyRole := false
 	roles, _ := a.d.Reg.Roles()
 	for _, ro := range roles {
 		if allowed(tok, scopeRole(ro.Role)) {
 			if _, err := a.d.Reg.Resolve("role:" + ro.Role); err == nil {
 				ids = append(ids, "role:"+ro.Role)
+				hasAnyRole = true
 			}
+		}
+	}
+	if hasAnyRole || allowed(tok, scopeRole("auto")) {
+		if _, err := a.d.Reg.Resolve("auto"); err == nil {
+			ids = append(ids, "auto", "role:auto")
 		}
 	}
 	provs, _ := a.d.Reg.Providers()

@@ -118,6 +118,7 @@ func llmCmd(args []string, out io.Writer) error {
 	enabled := fs.String("enabled", "", "true | false")
 	provider := fs.String("provider", "", "provider id")
 	modelID := fs.String("model", "", "model id")
+	ctxTok := fs.Int("context", -1, "context window in tokens")
 	inPrice := fs.Float64("in", -1, "price in USD per million input tokens")
 	outPrice := fs.Float64("out", -1, "price in USD per million output tokens")
 	enable := fs.Bool("enable", false, "enable the model")
@@ -223,6 +224,12 @@ func llmCmd(args []string, out io.Writer) error {
 			}
 		} else if _, err := e.reg.Provider(*provider); err != nil {
 			return err
+		}
+		if set["label"] {
+			m.Label = *label
+		}
+		if set["context"] {
+			m.Context = *ctxTok
 		}
 		if set["in"] != set["out"] {
 			return errors.New("give both -in and -out, or neither for an unknown price (0 means free)")

@@ -19,7 +19,9 @@ import (
 	"cammut/internal/archive"
 	"cammut/internal/archiveapi"
 	"cammut/internal/auth"
+	"cammut/internal/colab"
 	"cammut/internal/gateway"
+	"cammut/internal/library"
 	"cammut/internal/llmapi"
 	"cammut/internal/memory"
 	"cammut/internal/memoryapi"
@@ -32,6 +34,7 @@ import (
 )
 
 const usage = `usage: cammut <command>
+  setup    [-mode localhost|domain] [-domain FQDN] [-dir PATH] [-admin-user USER] [-token-label LABEL]
   serve    -db PATH -listen ADDR [-rate N] [-burst N]
   token    create -label L -scopes a/*,b/tool [-profile lazy|direct:UPSTREAM] | scopes -label L -scopes ... | list | revoke -label L
   upstream add -name N -url U [-bearer-env VAR] | list | rm -name N
@@ -52,6 +55,8 @@ func run(args []string, out io.Writer) error {
 		return errors.New(usage)
 	}
 	switch args[0] {
+	case "setup", "install":
+		return setupCmd(args[1:], out)
 	case "serve":
 		return serve(args[1:])
 	case "token":
@@ -155,6 +160,7 @@ func upstreamCmd(args []string, out io.Writer) error {
 	name := fs.String("name", "", "upstream name")
 	url := fs.String("url", "", "upstream MCP endpoint")
 	env := fs.String("bearer-env", "", "environment variable holding the upstream bearer token")
+	secret := fs.String("bearer-secret", "", "vault secret holding the upstream bearer token")
 	disabled := fs.Bool("disabled", false, "register but keep disabled")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -166,7 +172,7 @@ func upstreamCmd(args []string, out io.Writer) error {
 	defer st.Close()
 	switch args[0] {
 	case "add":
-		if err := st.AddUpstream(store.Upstream{Name: *name, URL: *url, BearerEnv: *env, Enabled: !*disabled}); err != nil {
+		if err := st.AddUpstream(store.Upstream{Name: *name, URL: *url, BearerEnv: *env, BearerSecret: *secret, Enabled: !*disabled}); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "upstream %s saved\n", *name)
@@ -176,7 +182,7 @@ func upstreamCmd(args []string, out io.Writer) error {
 			return err
 		}
 		for _, u := range ups {
-			fmt.Fprintf(out, "%-16s enabled=%-5v bearer_env=%-24s %s\n", u.Name, u.Enabled, u.BearerEnv, u.URL)
+			fmt.Fprintf(out, "%-16s enabled=%-5v bearer_secret=%-24s bearer_env=%-20s %s\n", u.Name, u.Enabled, u.BearerSecret, u.BearerEnv, u.URL)
 		}
 	case "rm":
 		ok, err := st.RemoveUpstream(*name)
@@ -265,6 +271,14 @@ func serve(args []string) error {
 	mgr.SetLocal("memory", memorymcp.Connector(memorymcp.New(memSvc)))
 	if parts != nil {
 		parts.mem = memSvc
+		if parts.colab != nil {
+			mgr.SetLocalWithTimeout("colab", 5*time.Minute, colab.Connector(colab.NewMCPServer(parts.colab)))
+		}
+		if parts.library != nil {
+			mgr.SetLocalWithTimeout("library", 2*time.Minute, library.Connector(library.NewMCPServer(parts.library)))
+		}
+	} else if libSvc, lerr := library.New(library.Options{DB: st.DB(), RerankerURL: os.Getenv("CAMMUT_RERANK_URL"), TEIURL: os.Getenv("CAMMUT_TEI_URL")}); lerr == nil {
+		mgr.SetLocalWithTimeout("library", 2*time.Minute, library.Connector(library.NewMCPServer(libSvc)))
 	}
 
 	prune := func() {
@@ -339,7 +353,8 @@ func serve(args []string) error {
 		deps.Admin = admin.New(admin.Config{
 			Auth: parts.auth, Svc: parts.svc, Throttle: auth.NewThrottle(nil), Origins: []string{*siteOrigin}, SiteOrigin: *siteOrigin,
 			LoginEnabled: *publicLogin || *publicLoginGitHub, GitHubOnly: *publicLoginGitHub && !*publicLogin,
-			GitHub: githubConfig(parts, *siteOrigin), Memory: memSvc, OAuth: oa, ArchiveAlerts: alerts, LLM: parts.llmConfig(), Log: log,
+			GitHub: githubConfig(parts, *siteOrigin), Memory: memSvc, OAuth: oa, Colab: parts.colab, Library: parts.library, Orchestrator: parts.orch, ArchiveAlerts: alerts, LLM: parts.llmConfig(),
+			Hindsight: parts.hindsightConfig(), AgentRun: parts.agentRunConfig(), Log: log,
 		})
 		deps.Console = web.Handler()
 		deps.OAuth = oa.Handler(*siteOrigin)

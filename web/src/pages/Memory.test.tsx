@@ -8,8 +8,29 @@ vi.mock("../api", async (orig) => {
     ...real,
     api: {
       ...real.api,
-      memory: { projects: vi.fn(), notes: vi.fn(), brief: vi.fn(), status: vi.fn(), retract: vi.fn(), history: vi.fn(), confirm: vi.fn(), review: vi.fn(), resolveReview: vi.fn() },
+      memory: {
+        projects: vi.fn(),
+        notes: vi.fn(),
+        brief: vi.fn(),
+        status: vi.fn(),
+        retract: vi.fn(),
+        history: vi.fn(),
+        confirm: vi.fn(),
+        review: vi.fn(),
+        resolveReview: vi.fn(),
+        hindsightStatus: vi.fn(),
+        hindsightRecall: vi.fn(),
+        hindsightRetain: vi.fn(),
+      },
       archiveAlerts: vi.fn(),
+      library: {
+        status: vi.fn(),
+        campaign: vi.fn(),
+        cards: vi.fn(),
+        figures: vi.fn(),
+        sim: vi.fn(),
+        rerank: vi.fn(),
+      },
     },
   }
 })
@@ -69,7 +90,90 @@ beforeEach(() => {
   vi.mocked(api.memory.retract).mockResolvedValue(undefined)
   vi.mocked(api.memory.review).mockResolvedValue([])
   vi.mocked(api.memory.resolveReview).mockResolvedValue(undefined)
+  vi.mocked(api.memory.hindsightStatus).mockResolvedValue({
+    configured: false,
+    connected: false,
+    source: "",
+    bank_id: "",
+    banks: [],
+    note_count: null,
+    tags: [],
+  })
+  vi.mocked(api.memory.hindsightRecall).mockResolvedValue({
+    bank_id: "team-shared",
+    source: "mcp",
+    mode: "browse",
+    total: 0,
+    items: [],
+  })
+  vi.mocked(api.memory.hindsightRetain).mockResolvedValue({ ok: true, bank_id: "team-shared", source: "mcp" })
   vi.mocked(api.archiveAlerts).mockResolvedValue({ segments: 5, recipient_changes: 0, replica_last_run_at: "2026-10-12T01:00:00Z", replica_stale: false, unreplicated: 0 })
+  vi.mocked(api.library.status).mockResolvedValue({
+    total_cards: 118,
+    total_figures: 262,
+    active_sim_rules: 4,
+    campaigns: ["default"],
+    reranker_online: true,
+    reranker_model: "cammut-rerank-sort 1.0 (student)",
+    tei_online: true,
+    tei_model: "BAAI/bge-m3",
+  })
+  vi.mocked(api.library.campaign).mockResolvedValue({
+    campaign: "default",
+    total_sources: 118,
+    total_figures: 262,
+    min_sources_required: 100,
+    min_per_concept: 15,
+    min_per_archetype: 50,
+    concept_counts: { c1_ig: 17, c2_flow: 18 },
+    archetype_counts: { plots: 53, renders_3d: 52, schematics_math: 52, facility_bio_art: 52, network_arch: 53 },
+    verdict_counts: { rely: 104, "use-with-conditions": 12, reject: 2 },
+    mean_posterior_q: 0.871,
+    ready: true,
+    missing: [],
+  })
+  vi.mocked(api.library.cards).mockResolvedValue([
+    {
+      id: "doi:10.1038/s41586-024-07487-w",
+      campaign: "default",
+      concept: "c2_flow",
+      title: "Accurate structure prediction of biomolecular interactions",
+      year: 2024,
+      venue: "Nature",
+      verdict: "rely",
+      reason: "Verified full text and SI",
+      tree_score: 0.912,
+      posterior_q: 0.924,
+      chain_tree: { h_to_m: 0.9, m_to_r: 0.9, r_to_fig_si: 0.95, fraud_clean: 1, reproducible: 0.85 },
+    },
+  ])
+  vi.mocked(api.library.figures).mockResolvedValue([
+    {
+      id: "doi:10.1038/s41586-024-07487-w#Fig.1:network_arch",
+      campaign: "default",
+      paper_id: "doi:10.1038/s41586-024-07487-w",
+      figure_num: "Fig. 1",
+      archetype: "network_arch",
+      panel_layout: "3-column architecture flow",
+      visual_traits: "Pure white ground",
+      what_works: "Exact tensor dimension callouts",
+      linked_claim: "Pairformer trunk",
+    },
+  ])
+  vi.mocked(api.library.sim).mockResolvedValue([
+    {
+      id: "sim_01",
+      rule_key: "figures.zero-footer",
+      domain: "figures",
+      root_cause: "Footers cluttered scientific plates",
+      directive: "Omit all footers and U+00B7 delimiters.",
+      salience: 1,
+      validity: 1,
+      score: 1,
+      status: "active",
+      updated_at: "2026-12-07T00:00:00Z",
+    },
+  ])
 })
 
 describe("Memory", () => {
@@ -190,7 +294,7 @@ describe("Memory", () => {
     const user = userEvent.setup()
     render(<Memory />)
     await screen.findByText("Use FTS5")
-    await user.click(screen.getByRole("tab", { name: "Brief" }))
+    await user.click(screen.getByRole("tab", { name: "Briefs" }))
     const pre = await screen.findByText(/## Decisions in force/)
     expect(pre.tagName).toBe("PRE")
     expect(pre).toHaveTextContent("(000000a1)")
@@ -273,5 +377,144 @@ describe("Memory", () => {
     await waitFor(() => expect(screen.getByLabelText("Memory status")).toHaveTextContent("41 notes, 2 briefs"))
     expect(document.body.textContent).not.toContain(String.fromCharCode(0xb7))
     expect(screen.queryByRole("button", { name: "More actions for Old way" })).toBeNull()
+  })
+
+  it("auto-selects Hindsight when Cammut notes are empty and Hindsight is connected", async () => {
+    vi.mocked(api.memory.projects).mockResolvedValue([])
+    vi.mocked(api.memory.hindsightStatus).mockResolvedValue({
+      configured: true,
+      connected: true,
+      source: "mcp",
+      upstream: "hindsight",
+      bank_id: "team-shared",
+      banks: ["team-shared", "research"],
+      note_count: 93406,
+      tags: [
+        { tag: "project:default", count: 35580 },
+        { tag: "lesson:arc-ui", count: 14 },
+      ],
+    })
+    vi.mocked(api.memory.hindsightRecall).mockResolvedValue({
+      bank_id: "team-shared",
+      source: "mcp",
+      mode: "browse",
+      total: 93406,
+      items: [
+        {
+          id: "hs-1",
+          text: "Verified C2 cream console palette and kit.tsx rules for Cammut.",
+          date: "2026-11-29T00:00:00+00:00",
+          type: "observation",
+          score: 0.96,
+          tags: ["project:default", "lesson:arc-ui"],
+          context: "cammut-console",
+        },
+      ],
+    })
+
+    const user = userEvent.setup()
+    render(<Memory />)
+    expect(await screen.findByText(/Verified C2 cream console palette/)).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Hindsight" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByLabelText("Hindsight status")).toHaveTextContent("team-shared")
+    expect(screen.getByLabelText("Hindsight status")).toHaveTextContent("93,406")
+    expect(document.querySelector("select")).toBeNull()
+    expect(document.body.textContent).not.toContain(String.fromCharCode(0xb7))
+
+    // Expand memory row and verify full details + ID
+    await user.click(screen.getByRole("button", { name: "Show memory hs-1" }))
+    expect(screen.getByText(/ID: hs-1/)).toBeInTheDocument()
+    expect(screen.getByText(/Context: cammut-console/)).toBeInTheDocument()
+
+    // Filter by tag chip + budget + semantic query
+    await user.click(screen.getByRole("button", { name: "lesson:arc-ui" }))
+    await user.click(screen.getByRole("combobox", { name: "Budget" }))
+    await user.click(screen.getByRole("option", { name: "High (deep)" }))
+    await user.type(screen.getByLabelText("Semantic search"), "palette rules")
+    await user.click(screen.getByRole("button", { name: "Search" }))
+    await waitFor(() =>
+      expect(api.memory.hindsightRecall).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: "palette rules",
+          budget: "high",
+          tags: ["lesson:arc-ui"],
+          bank_id: "team-shared",
+        }),
+        expect.anything(),
+      ),
+    )
+  })
+
+  it("saves a new memory to Hindsight via the Save memory dialog", async () => {
+    vi.mocked(api.memory.projects).mockResolvedValue([])
+    vi.mocked(api.memory.hindsightStatus).mockResolvedValue({
+      configured: true,
+      connected: true,
+      source: "mcp",
+      upstream: "hindsight",
+      bank_id: "team-shared",
+      banks: ["team-shared"],
+      note_count: 10,
+      tags: [],
+    })
+    vi.mocked(api.memory.hindsightRetain).mockResolvedValue({ ok: true, bank_id: "team-shared", source: "mcp" })
+
+    const user = userEvent.setup()
+    render(<Memory />)
+    await user.click(await screen.findByRole("button", { name: /Save memory/i }))
+    const dlg = screen.getByRole("dialog", { name: "Save memory" })
+    await user.type(within(dlg).getByLabelText("Memory content"), "Keep kit.tsx native with zero HeroUI.")
+    await user.click(within(dlg).getByRole("button", { name: "Save memory" }))
+    await waitFor(() =>
+      expect(api.memory.hindsightRetain).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: "Keep kit.tsx native with zero HeroUI.",
+          context: "cammut-console",
+          tags: ["project:default"],
+          bank_id: "team-shared",
+        }),
+      ),
+    )
+    expect(await screen.findByText(/Saved memory to Hindsight bank team-shared/)).toBeInTheDocument()
+  })
+
+  it("cancels pending search debounce on immediate submit so recall does not fire twice", async () => {
+    vi.mocked(api.memory.projects).mockResolvedValue([])
+    vi.mocked(api.memory.hindsightStatus).mockResolvedValue({
+      configured: true,
+      connected: true,
+      source: "mcp",
+      upstream: "hindsight",
+      bank_id: "team-shared",
+      banks: ["team-shared"],
+      note_count: 5,
+      tags: [],
+    })
+    const user = userEvent.setup()
+    render(<Memory />)
+    await screen.findByLabelText("Semantic search")
+    // Wait for initial browse load to finish
+    await waitFor(() => expect(api.memory.hindsightRecall).toHaveBeenCalledTimes(1))
+    vi.mocked(api.memory.hindsightRecall).mockClear()
+
+    await user.type(screen.getByLabelText("Semantic search"), "cammut{Enter}")
+    await new Promise((r) => setTimeout(r, 300))
+    expect(api.memory.hindsightRecall).toHaveBeenCalledTimes(1)
+    expect(api.memory.hindsightRecall).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "cammut" }),
+      expect.anything(),
+    )
+  })
+
+  it("renders Library-1M cards, distilled figures, Cammuteur-R1 ONNX status, and CRSI SIM rules", async () => {
+    const user = userEvent.setup()
+    render(<Memory />)
+    await user.click(await screen.findByRole("tab", { name: "Library-1M & SIM" }))
+    expect(await screen.findByText(/118 reading cards, 262 distilled figures, 4 active CRSI SIM rules/)).toBeInTheDocument()
+    expect(screen.getByText("ONNX online")).toBeInTheDocument()
+    expect(screen.getByText("Campaign gate ready")).toBeInTheDocument()
+    expect(screen.getByText("Accurate structure prediction of biomolecular interactions")).toBeInTheDocument()
+    expect(screen.getByText("Exact tensor dimension callouts")).toBeInTheDocument()
+    expect(screen.getByText("Omit all footers and U+00B7 delimiters.")).toBeInTheDocument()
   })
 })

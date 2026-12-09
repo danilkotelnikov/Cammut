@@ -19,7 +19,7 @@ const row = (over: Partial<AuditRow> = {}): AuditRow => ({
   ms: 0,
   note: "created",
   ip: "198.51.100.7",
-  actor: "user:danil",
+  actor: "user:operator",
   ...over,
 })
 
@@ -39,7 +39,7 @@ describe("Audit", () => {
       row({ actor: "", token_id: 99, upstream: "github", tool: "fetch", note: "" }),
     ])
     render(<Audit />)
-    expect(await screen.findByText("user:danil")).toBeInTheDocument()
+    expect(await screen.findByText("user:operator")).toBeInTheDocument()
     expect(await screen.findByText("warp")).toBeInTheDocument()
     expect(screen.getByText("token #99")).toBeInTheDocument()
   })

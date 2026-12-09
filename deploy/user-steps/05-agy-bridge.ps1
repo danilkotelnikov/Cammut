@@ -6,7 +6,7 @@
 #   -Port 18889                      (loopback port on this PC and Docker-bridge port on the VDS)
 #   -NoTunnel                        (start only the local bridge on 127.0.0.1:<Port> without SSH reverse tunnel)
 param(
-    [string]$Model = 'gemini-3.8-flash-medium',
+    [string]$Model = 'gemini-4-hydrogen-medium',
     [int]$Port = 18889,
     [int]$MaxConcurrent = 2,
     [string]$VdsHost = $env:CAMMUT_DEV_HOST,

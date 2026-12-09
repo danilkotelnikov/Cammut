@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"cammut/internal/auth"
+	"cammut/internal/colab"
+	"cammut/internal/library"
 	"cammut/internal/oauth"
 	"cammut/internal/service"
 	"cammut/internal/store"
@@ -177,9 +179,13 @@ func TestPrivateHandlerServesTheOAuthRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &adminParts{auth: a, svc: service.New(st, upstream.NewManager(func(string) string { return "" }), v, os.Getenv), vault: v, oauth: oauth.New(st)}
+	libSvc, err := library.New(library.Options{DB: st.DB()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &adminParts{auth: a, svc: service.New(st, upstream.NewManager(func(string) string { return "" }), v, os.Getenv), vault: v, oauth: oauth.New(st), colab: colab.New(colab.Options{Store: st, Vault: v}), library: libSvc}
 	h := privateHandler(p, "127.0.0.1:7422", slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
-	for _, path := range []string{"/api/v1/oauth/clients", "/api/v1/oauth/requests/x"} {
+	for _, path := range []string{"/api/v1/oauth/clients", "/api/v1/oauth/requests/x", "/api/v1/colab/status", "/api/v1/library/status", "/api/v1/memory/hindsight/status", "/api/v1/agentrun/accounts"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != http.StatusUnauthorized { // 401 = the route exists and wants a session; 404 = not mounted

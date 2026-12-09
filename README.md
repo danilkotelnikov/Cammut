@@ -24,16 +24,45 @@ The console is a small web page at `/console/` for tokens, servers, secrets and 
 
 ## Install
 
-Cammut is one Go program in a small container. It needs Docker and a host for the public name.
+Every Cammut release ships generalized, symbol-obfuscated binaries (`cammut` and `cammut-upstreams`) with the web console embedded. During installation you choose either **Custom Domain on a VM** (automatic HTTPS configuration + systemd/Docker units) or **Localhost** (loopback-only workstation mode) running the exact same code.
 
+### Option 1 — Linux VM (Custom Domain or Localhost) or macOS
+
+Unpack the release archive for your architecture (`amd64`, `arm64`, or `ppc64le`) and run the interactive installer:
+
+```bash
+tar -xzf cammut-1.0.0-linux-amd64.tar.gz && cd cammut-1.0.0-linux-amd64
+sudo ./install.sh
 ```
+
+Or run non-interactively with your own domain or on localhost:
+
+```bash
+# Host on a VM under your own HTTPS domain (generates Caddyfile TLS + hardened systemd units)
+sudo ./install.sh --mode domain --domain cammut.example.org --admin-user admin --enable-services --non-interactive
+
+# Host on localhost only (127.0.0.1:7421 MCP door + http://cammut.localhost:7422/console/)
+./install.sh --mode localhost --admin-user admin --non-interactive
+```
+
+### Option 2 — Windows Installer (Graphical Setup or PowerShell)
+
+Run `Cammut-Setup-1.0.0-win-x64.exe` and select **Localhost** or **Custom Domain** in the Setup wizard, or unpack `cammut-1.0.0-windows-amd64.zip` and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+### Option 3 — Docker Compose
+
+```bash
 git clone <this repository> && cd cammut
 export CAMMUT_SITE_ORIGIN=https://cammut.example
 docker compose -f deploy/compose.yaml up -d --build
 docker compose -f deploy/compose.yaml run --rm -it cammut admin create -username <your-name>
 ```
 
-The last command asks for a password and shows a QR code for your authenticator app. Secrets for your servers go in with `deploy/cammut-secret NAME`, which asks for the value without echoing it.
+The admin setup step generates a high-entropy passphrase (or prompts without echo) and prints a QR code for your authenticator app. Secrets for upstream providers go into the encrypted Vault via the console or `deploy/cammut-secret NAME`.
 
 ## Connect
 

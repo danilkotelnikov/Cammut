@@ -189,4 +189,53 @@ describe("Servers", () => {
     expect(await screen.findByText("github: refused")).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText("Checking")).toBeNull())
   })
+
+  it("offers the AgentRun Cloud preset pointing to api.agentrun.ai/v2/mcp", async () => {
+    vi.mocked(api.upstreams.add).mockResolvedValue({ name: "agentrun" })
+    const user = userEvent.setup()
+    render(<Servers />)
+    await user.click(await screen.findByRole("button", { name: "Add server" }))
+    await user.click(await screen.findByRole("button", { name: "AgentRun Cloud" }))
+    expect(screen.getByLabelText("Name")).toHaveValue("agentrun")
+    expect(screen.getByLabelText(/Address/)).toHaveValue("https://api.agentrun.ai/v2/mcp")
+    expect(screen.getByLabelText("Secret name (optional)")).toHaveValue("AGENTRUN_API_KEY")
+    expect(screen.getByLabelText("Key header (optional)")).toHaveValue("")
+  })
+
+  it("renders built-in upstreams as immutable with Test connection and offers Arc Crawler and ArXloit presets", async () => {
+    vi.mocked(api.upstreams.list).mockResolvedValue([
+      gh,
+      {
+        name: "library",
+        url: "in-process (library/*)",
+        bearer_env: "",
+        bearer_secret: "",
+        auth_header: "",
+        secret_set: false,
+        enabled: true,
+        builtin: true,
+        status: "ok",
+        tools: 8,
+        last_error: "",
+      },
+    ])
+    const user = userEvent.setup()
+    render(<Servers />)
+    expect(await screen.findByText("library")).toBeInTheDocument()
+    expect(screen.getByText("Built-in")).toBeInTheDocument()
+    expect(screen.getByText("Always on")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "More actions for library" }))
+    expect(screen.getByRole("menuitem", { name: "Test connection" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Remove" })).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Add server" }))
+    await user.click(await screen.findByRole("button", { name: "Arc Crawler" }))
+    expect(screen.getByLabelText("Name")).toHaveValue("arc-crawler")
+    expect(screen.getByLabelText(/Address/)).toHaveValue("http://127.0.0.1:8766/mcp")
+    expect(screen.getByLabelText("Secret name (optional)")).toHaveValue("ARC_CRAWLER_UPSTREAM_KEY")
+    await user.click(screen.getByRole("button", { name: "ArXloit" }))
+    expect(screen.getByLabelText("Name")).toHaveValue("arxloit")
+    expect(screen.getByLabelText(/Address/)).toHaveValue("http://127.0.0.1:8767/mcp")
+  })
 })

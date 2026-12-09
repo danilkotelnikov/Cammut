@@ -137,3 +137,67 @@ test('agy-llm-bridge serves /healthz, auth, /v1/models, plain chat, json_object,
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('agy-llm-bridge fails over to --fallback-base-url when agy exits with location error', async () => {
+  const http = await import('node:http');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bridge-fb-'));
+  const token = 'agy-test-token-fb';
+  const tokenFile = path.join(tmp, 'tok.txt');
+  const fbKeyFile = path.join(tmp, 'fb.txt');
+  fs.writeFileSync(tokenFile, token, 'utf8');
+  fs.writeFileSync(fbKeyFile, 'fb-secret-key', 'utf8');
+
+  const brokenStub = path.join(tmp, 'broken_agy.py');
+  fs.writeFileSync(brokenStub, `import sys\nsys.stderr.write("error: Eligibility check failed: not available in your location.\\n")\nsys.exit(1)\n`, 'utf8');
+  const brokenAgy = `"${PY}" -X utf8 -B "${brokenStub}"`;
+
+  let seenAuth = '';
+  let seenModel = '';
+  const fbSrv = http.createServer((req, res) => {
+    seenAuth = req.headers.authorization || '';
+    let raw = '';
+    req.on('data', c => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      seenModel = body.model;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'chatcmpl-fb1',
+        object: 'chat.completion',
+        created: 1700000000,
+        model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"recovered":true}' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 },
+      }));
+    });
+  });
+  await new Promise(r => fbSrv.listen(0, '127.0.0.1', r));
+  const fbPort = fbSrv.address().port;
+  const port = 20350 + Math.floor(Math.random() * 400);
+  const base = `http://127.0.0.1:${port}`;
+  const proc = spawn(PY, ['-X', 'utf8', '-B', BRIDGE, '--host', '127.0.0.1', '--port', String(port),
+    '--agy-bin', brokenAgy, '--token-file', tokenFile,
+    '--fallback-base-url', `http://127.0.0.1:${fbPort}/v1`, '--fallback-key-file', fbKeyFile,
+    '--fallback-model', 'claude-haiku-5-5'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const h = await waitHealth(base);
+    assert.equal(h.ok, true);
+    assert.equal(h.fallback_configured, true);
+    const hdr = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const r = await fetch(base + '/v1/chat/completions', {
+      method: 'POST', headers: hdr,
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'ping' }], response_format: { type: 'json_object' } }),
+    });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.deepEqual(JSON.parse(j.choices[0].message.content), { recovered: true });
+    assert.equal(seenAuth, 'Bearer fb-secret-key');
+    assert.equal(seenModel, 'claude-haiku-5-5');
+    const h2 = await (await fetch(base + '/healthz')).json();
+    assert.equal(h2.unrecovered_llm_error, false);
+  } finally {
+    proc.kill();
+    fbSrv.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -4,7 +4,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../api", async (orig) => {
   const real = await orig<typeof import("../api")>()
-  return { ...real, api: { ...real.api, oauth: { clients: vi.fn(), create: vi.fn(), setRedirects: vi.fn(), remove: vi.fn(), removeGrant: vi.fn() } } }
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      oauth: { clients: vi.fn(), create: vi.fn(), setRedirects: vi.fn(), remove: vi.fn(), removeGrant: vi.fn() },
+      colab: {
+        status: vi.fn(),
+        startAuth: vi.fn(),
+        completeAuth: vi.fn(),
+        removeAccount: vi.fn(),
+        createSession: vi.fn(),
+        stopSession: vi.fn(),
+      },
+    },
+  }
 })
 
 import { api } from "../api"
@@ -19,9 +33,16 @@ const app = {
   grants: [{ id: 5, created_at: "2026-10-21T10:05:00Z", last_used_at: null }],
 }
 
+const emptyColab = {
+  pool: { total_accounts: 0, online_accounts: 0, total_ccu_balance: 0, total_burn_hourly: 0, active_sessions: 0 },
+  accounts: [],
+  sessions: [],
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.oauth.clients).mockResolvedValue([app])
+  vi.mocked(api.colab.status).mockResolvedValue(emptyColab)
 })
 
 describe("Apps", () => {
@@ -33,6 +54,103 @@ describe("Apps", () => {
     expect(screen.getByRole("button", { name: "Disconnect Gemini" })).toBeInTheDocument()
     expect(screen.getByText("Connected")).toBeInTheDocument()
     expect(document.body.innerHTML).not.toContain("cms_")
+  })
+
+  it("connects a Colab Pro+ account via authorization link and pasted code, and launches or stops runtimes", async () => {
+    vi.mocked(api.colab.startAuth).mockResolvedValue({
+      auth_url: "https://accounts.google.com/o/oauth2/auth?state=st1",
+      state: "st1",
+      label: "pro-1",
+    })
+    vi.mocked(api.colab.completeAuth).mockResolvedValue({
+      account: {
+        id: "acct1",
+        label: "pro-1",
+        email: "pro1@example.com",
+        status: "online",
+        ccu_balance: 450.5,
+        burn_rate_hourly: 0,
+        assignments_count: 0,
+      },
+    })
+    vi.mocked(api.colab.createSession).mockResolvedValue({
+      session: {
+        session: "train-h100",
+        account_id: "acct1",
+        account: "pro-1",
+        endpoint: "m-s-h100",
+        variant: "GPU",
+        accelerator: "H100",
+        high_mem: true,
+        hardware: "H100 High-RAM",
+      },
+    })
+    vi.mocked(api.colab.stopSession).mockResolvedValue(undefined)
+
+    const user = userEvent.setup()
+    render(<Apps />)
+
+    await user.click(await screen.findByRole("button", { name: "Add account" }))
+    await user.type(await screen.findByLabelText("Account label (optional)"), "pro-1")
+    await user.click(screen.getByRole("button", { name: "Get authorization link" }))
+
+    expect(api.colab.startAuth).toHaveBeenCalledWith("pro-1")
+    expect(await screen.findByTestId("colab-auth-url")).toHaveTextContent("https://accounts.google.com/o/oauth2/auth?state=st1")
+
+    vi.mocked(api.colab.status).mockResolvedValue({
+      pool: { total_accounts: 1, online_accounts: 1, total_ccu_balance: 450.5, total_burn_hourly: 11.7, active_sessions: 1 },
+      accounts: [
+        {
+          id: "acct1",
+          label: "pro-1",
+          email: "pro1@example.com",
+          status: "online",
+          ccu_balance: 450.5,
+          burn_rate_hourly: 11.7,
+          assignments_count: 1,
+        },
+      ],
+      sessions: [
+        {
+          session: "train-h100",
+          account_id: "acct1",
+          account: "pro-1",
+          endpoint: "m-s-h100",
+          variant: "GPU",
+          accelerator: "H100",
+          high_mem: true,
+          hardware: "H100 High-RAM",
+        },
+      ],
+    })
+
+    await user.type(screen.getByLabelText("Authorization code"), "4/0AeanCode")
+    await user.click(screen.getByRole("button", { name: "Connect account" }))
+
+    await waitFor(() =>
+      expect(api.colab.completeAuth).toHaveBeenCalledWith({ state: "st1", code: "4/0AeanCode", label: "pro-1" }),
+    )
+    const colabCard = screen.getByRole("region", { name: "Colab Pro+ CLI" })
+    expect(await within(colabCard).findByText(/pro1@example.com/)).toBeInTheDocument()
+    expect(within(colabCard).getByText("H100 High-RAM")).toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain("\u00b7")
+    expect(document.body.innerHTML).not.toContain("4/0AeanCode")
+
+    await user.click(screen.getByRole("button", { name: "New runtime" }))
+    await user.type(await screen.findByLabelText("Session name (optional)"), "eval-g4")
+    await user.click(screen.getByRole("button", { name: "Start runtime" }))
+    await waitFor(() =>
+      expect(api.colab.createSession).toHaveBeenCalledWith({
+        session: "eval-g4",
+        account: "auto",
+        gpu: "G4",
+        tpu: undefined,
+        high_mem: false,
+      }),
+    )
+
+    await user.click(screen.getByRole("button", { name: "Stop runtime train-h100" }))
+    await waitFor(() => expect(api.colab.stopSession).toHaveBeenCalledWith("train-h100", "acct1"))
   })
 
   it("shows the client secret once and removes it when the dialog closes", async () => {

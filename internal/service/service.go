@@ -4,10 +4,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"cammut/internal/store"
 	"cammut/internal/upstream"
@@ -116,6 +119,7 @@ type UpstreamView struct {
 	AuthHeader   string `json:"auth_header"`
 	SecretSet    bool   `json:"secret_set"`
 	Enabled      bool   `json:"enabled"`
+	Builtin      bool   `json:"builtin,omitempty"`
 	Status       string `json:"status"` // ok, unreachable, checking, disabled
 	Tools        int    `json:"tools"`
 	LastError    string `json:"last_error"`
@@ -154,6 +158,24 @@ func (s *Service) Upstreams(ctx context.Context) ([]UpstreamView, error) {
 			v.Status = "checking"
 		default:
 			v.Status, v.LastError = "unreachable", clip(e.Error(), 200)
+		}
+		out = append(out, v)
+	}
+	for _, name := range s.mgr.LocalNames() {
+		v := UpstreamView{
+			Name:    name,
+			URL:     "in-process (" + name + "/*)",
+			Enabled: true,
+			Builtin: true,
+			Status:  "ok",
+			Tools:   counts[name],
+		}
+		if e := errs[name]; e != nil {
+			if errors.Is(e, context.DeadlineExceeded) {
+				v.Status = "checking"
+			} else {
+				v.Status, v.LastError = "unreachable", clip(e.Error(), 200)
+			}
 		}
 		out = append(out, v)
 	}
@@ -197,6 +219,9 @@ func (s *Service) UpstreamUpdate(a Actor, name string, p UpstreamPatch) error {
 }
 
 func (s *Service) upstreamUpdate(name string, p UpstreamPatch) error {
+	if s.mgr.IsLocal(name) {
+		return bad("built-in upstream %q cannot be modified", name)
+	}
 	u, ok, err := s.st.GetUpstream(name)
 	if err != nil {
 		return err
@@ -229,6 +254,11 @@ func (s *Service) upstreamUpdate(name string, p UpstreamPatch) error {
 }
 
 func (s *Service) UpstreamRemove(a Actor, name string) error {
+	if s.mgr.IsLocal(name) {
+		err := bad("built-in upstream %q cannot be removed", name)
+		s.audit(a, "upstream.remove", name, err)
+		return err
+	}
 	ok, err := s.st.RemoveUpstream(name)
 	if err == nil && !ok {
 		err = fmt.Errorf("%w: upstream %q", ErrNotFound, name)
@@ -249,15 +279,17 @@ type TestResult struct {
 
 // UpstreamTest connects with a fresh attempt and lists the tools; it changes nothing.
 func (s *Service) UpstreamTest(ctx context.Context, a Actor, name string) (TestResult, error) {
-	u, ok, err := s.st.GetUpstream(name)
-	if err != nil {
-		return TestResult{}, err
-	}
-	if !ok {
-		return TestResult{}, fmt.Errorf("%w: upstream %q", ErrNotFound, name)
-	}
-	if !u.Enabled {
-		return TestResult{Error: "upstream is disabled"}, nil
+	if !s.mgr.IsLocal(name) {
+		u, ok, err := s.st.GetUpstream(name)
+		if err != nil {
+			return TestResult{}, err
+		}
+		if !ok {
+			return TestResult{}, fmt.Errorf("%w: upstream %q", ErrNotFound, name)
+		}
+		if !u.Enabled {
+			return TestResult{Error: "upstream is disabled"}, nil
+		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -400,6 +432,58 @@ func (s *Service) SecretDelete(a Actor, name string) error {
 }
 
 func (s *Service) Secrets() ([]store.SecretMeta, error) { return s.v.Meta() }
+
+// SecretFor resolves a secret for (purpose, host): if vaulted, it enforces the vault policy (returning
+// vault.ErrNotAllowed on mismatch); if not in the vault, it falls back to the environment variable.
+func (s *Service) SecretFor(name, purpose, host string) (val string, fromVault bool, err error) {
+	if s.v != nil {
+		if _, exists := s.v.Policy(name); exists {
+			v, gerr := s.v.GetFor(name, purpose, host)
+			return v, true, gerr
+		}
+	}
+	if s.getenv != nil {
+		return s.getenv(name), false, nil
+	}
+	return "", false, nil
+}
+
+// UpstreamHas reports whether an enabled upstream with name is active in the manager.
+func (s *Service) UpstreamHas(name string) bool {
+	return s.mgr != nil && s.mgr.Has(name)
+}
+
+// UpstreamCall invokes one tool on a configured upstream.
+func (s *Service) UpstreamCall(ctx context.Context, up, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	if s.mgr == nil {
+		return nil, ErrNotFound
+	}
+	return s.mgr.Call(ctx, up, tool, args)
+}
+
+// UpstreamRedactionSecrets returns any secret values configured on upstream name strictly for
+// outbound log/response redaction. Returned values must never be transmitted or logged.
+func (s *Service) UpstreamRedactionSecrets(name string) []string {
+	if s.st == nil {
+		return nil
+	}
+	u, ok, err := s.st.GetUpstream(name)
+	if err != nil || !ok {
+		return nil
+	}
+	var out []string
+	if u.BearerSecret != "" && s.v != nil {
+		if v, found, verr := s.v.Get(u.BearerSecret); verr == nil && found && strings.TrimSpace(v) != "" {
+			out = append(out, strings.TrimSpace(v))
+		}
+	}
+	if u.BearerEnv != "" && s.getenv != nil {
+		if v := strings.TrimSpace(s.getenv(u.BearerEnv)); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
 
 // ---- audit ----
 

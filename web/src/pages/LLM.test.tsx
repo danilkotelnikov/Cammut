@@ -240,4 +240,284 @@ describe("LLM page (Cammut kit)", () => {
     await user.click(screen.getByRole("button", { name: "Use anyway" }))
     await waitFor(() => expect(put).toHaveBeenLastCalledWith("hindsight-retain", expect.objectContaining({ force: true })))
   })
+
+  it("displays 1M context token windows clearly on the Models tab", async () => {
+    vi.spyOn(api.llm, "models").mockResolvedValue([
+      {
+        provider: "agy",
+        model: "gemini-4-neon-high",
+        label: "Gemini 4 Neon (High)",
+        context: 1_048_576,
+        price_in_usd_per_m: 0,
+        price_out_usd_per_m: 0,
+        enabled: true,
+        available: true,
+        source: "manual",
+        quals: [],
+        ready: {},
+      },
+    ])
+    const user = userEvent.setup()
+    render(<LLM />)
+    await user.click(await screen.findByRole("tab", { name: "Models" }))
+    expect(await screen.findByText("agy/gemini-4-neon-high")).toBeInTheDocument()
+    expect(screen.getByText("1.05M (1,048,576)")).toBeInTheDocument()
+  })
+
+  it("edits per-model settings and promotes a model into a stage role", async () => {
+    const user = userEvent.setup()
+    const patch = vi.spyOn(api.llm, "patchModel").mockResolvedValue(undefined)
+    const promote = vi.spyOn(api.llm, "promoteRole").mockResolvedValue(undefined)
+
+    render(<LLM />)
+    await screen.findByText("https://api.generalcompute.com/v1")
+    await user.click(screen.getByRole("tab", { name: "Models" }))
+    await screen.findByText("gc/minimax-m2.7")
+
+    await user.click(screen.getByRole("button", { name: "More actions for gc/minimax-m2.7" }))
+    await user.click(screen.getByRole("menuitem", { name: "Edit settings" }))
+    const dlg = screen.getByRole("dialog")
+    const labelInput = within(dlg).getByLabelText("Display label")
+    await user.clear(labelInput)
+    await user.type(labelInput, "MiniMax Audit Fast")
+    await user.click(within(dlg).getByRole("button", { name: "1M" }))
+    await user.click(within(dlg).getByRole("combobox", { name: "Reasoning effort" }))
+    await user.click(within(dlg).getByRole("option", { name: "High" }))
+    await user.type(within(dlg).getByLabelText("Temperature (0 to 2)"), "0.15")
+    await user.click(within(dlg).getByLabelText(/Compact verbose tool outputs/i))
+    await user.click(within(dlg).getByRole("button", { name: "Save settings" }))
+
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        "gc",
+        "minimax-m2.7",
+        expect.objectContaining({
+          label: "MiniMax Audit Fast",
+          context: 1048576,
+          profile: expect.objectContaining({
+            reasoning_effort: "high",
+            temperature: 0.15,
+            compact_tool_output: true,
+          }),
+        }),
+      ),
+    )
+
+    await user.click(screen.getByRole("button", { name: "More actions for gc/minimax-m2.7" }))
+    await user.click(screen.getByRole("menuitem", { name: "Switch into role" }))
+    const promoteDlg = screen.getByRole("dialog")
+    await user.click(within(promoteDlg).getByRole("button", { name: "Set as primary" }))
+    await waitFor(() => expect(promote).toHaveBeenCalledWith("hindsight-retain", { provider: "gc", model: "minimax-m2.7", force: false }))
+  })
+
+  it("checks routing and pings real-time Colab and AgentRun compute balances with multi-region GPU probing", async () => {
+    const user = userEvent.setup()
+    const previewSpy = vi.spyOn(api.llm, "routePreview").mockResolvedValue({
+      stage: "cyber-audit",
+      resolved_role: "cyber-audit",
+      reason: "deep audit stage",
+      est_tokens: 24,
+      fallback_roles: ["cyber-audit", "assistant"],
+      chain: ["gc/minimax-m2.7"],
+      usable: true,
+    })
+    const colabStatusMock = {
+      pool: { total_accounts: 3, online_accounts: 3, total_ccu_balance: 7497.15, total_burn_hourly: 12.35, active_sessions: 1 },
+      accounts: [
+        {
+          id: "acct3",
+          label: "Compute-3",
+          email: "c3@example.com",
+          status: "online" as const,
+          ccu_balance: 2497.97,
+          burn_rate_hourly: 12.35,
+          assignments_count: 1,
+          eligible_gpus: ["T4", "L4", "G4", "A100", "H100"],
+        },
+      ],
+      sessions: [
+        {
+          session: "cyber-compute3",
+          account_id: "acct3",
+          account: "Compute-3",
+          endpoint: "gpu-g4-s-euw4a0-1ava3i2px35k5",
+          zone: "europe-west4-a",
+          variant: "GPU",
+          accelerator: "G4",
+          high_mem: false,
+          hardware: "G4",
+        },
+      ],
+      regions: [
+        { id: "direct", label: "Direct", direct: true },
+        { id: "eu-west", label: "Europe West", scheme: "socks5", host: "proxy.eu.example:1080", has_auth: true },
+      ],
+    }
+    const colabPingSpy = vi.spyOn(api.colab, "status").mockResolvedValue(colabStatusMock)
+    const arPingSpy = vi.spyOn(api.agentrun, "accounts").mockResolvedValue({
+      base_url: "https://api.agentrun.ai/v2",
+      accounts: [],
+      pool: {
+        openai_usd: 45,
+        particle_usd: 120,
+        groundbox_usd: 80,
+        firecrawl_usd: 20,
+        cash_usd: 0,
+        total_usd: 265,
+        active_accounts: 2,
+        online_accounts: 2,
+        max_accounts: 2,
+      },
+    })
+    const statusMock = {
+      config: {
+        default_backend: "colab" as const,
+        colab_account: "auto",
+        colab_region: "auto",
+        colab_gpu: "G4",
+        colab_high_mem: false,
+        colab_session: "",
+        parallel_lanes: 4,
+        agentrun_account: "auto",
+        agentrun_base_url: "https://api.agentrun.ai/v2",
+        agentrun_fast_agent: "",
+        agentrun_judge_agent: "",
+        agentrun_max_cost_usd: 2,
+        islo_control_url: "https://api.islo.dev",
+        islo_compute_url: "https://ca.compute.islo.dev",
+        islo_secret_name: "ISLO_API_KEY",
+        islo_image: "python:3.12-slim",
+        islo_memory_mb: 2048,
+        islo_vcpus: 2,
+        islo_internet: false,
+        redroom_url: "",
+        arc_gateway_url: "",
+        arxloit_masking: true,
+        compact_max_chars: 4000,
+      },
+      islo: {
+        configured: true,
+        secret_name: "ISLO_API_KEY",
+        control_url: "https://api.islo.dev",
+        compute_url: "https://ca.compute.islo.dev",
+        image: "python:3.12-slim",
+        internet_enabled: false,
+      },
+      bridges: {
+        arxloit_ready: true,
+        dialplans_count: 248,
+        bins_count: 45120,
+        redroom_url: "",
+        arc_gateway_url: "",
+      },
+      colab: colabStatusMock,
+      agentrun_pool: null,
+      arc_harness_attach: {
+        openai_base_url: "https://cammut.example/v1/llm",
+        local_base_url: "http://127.0.0.1:7421/v1/llm",
+        anthropic_base_url: "https://cammut.example/v1/llm",
+        auto_model: "auto",
+        stage_models: ["auto", "role:cyber-audit"],
+        required_scopes: ["llm/role/auto", "llm/role/cyber-audit"],
+        cordis_snippet: "cammut-router:\n  baseURL: https://cammut.example/v1/llm",
+      },
+      cohorts: [
+        {
+          id: "coh-ab12cd",
+          target: "audit-target",
+          backend: "colab",
+          parallel_lanes: 1,
+          status: "completed",
+          summary: "1/1 parallel colab sandbox lanes succeeded",
+          lanes: [
+            {
+              lane: 1,
+              label: "check",
+              backend: "colab",
+              sandbox_id: "Compute-3:cyber-compute3",
+              ok: true,
+              exit_code: 0,
+              duration_ms: 140,
+              compacted_output: "ok",
+              raw_sha256: "0123456789abcdef0123456789abcdef",
+              raw_bytes: 2,
+              anti_cheese_ok: true,
+              secrets_redacted: 0,
+              pans_masked: 0,
+            },
+          ],
+          gates: [
+            { gate: "G0", title: "Dedup", status: "pending" as const, note: "" },
+            { gate: "G1", title: "Sandbox", status: "verified" as const, note: "1/1 ok" },
+            { gate: "G5", title: "Human", status: "pending" as const, note: "" },
+          ],
+          anti_cheese_ok: true,
+          secrets_redacted: 0,
+          pans_masked: 0,
+          created_at: "2026-12-08T00:00:00Z",
+        },
+      ],
+    }
+    vi.spyOn(api.orchestrator, "status").mockResolvedValue(statusMock)
+    const probeSpy = vi.spyOn(api.colab, "probe").mockResolvedValue({
+      attempts: [
+        {
+          account: "Compute-3",
+          account_id: "acct3",
+          region: "active",
+          gpu: "G4",
+          ok: true,
+          active: true,
+          kept: true,
+          session: "cyber-compute3",
+          zone: "europe-west4-a",
+          hardware: "G4",
+          duration_ms: 0,
+          detail: "Active",
+        },
+        {
+          account: "Compute-1",
+          account_id: "acct1",
+          region: "eu-west",
+          gpu: "G4",
+          ok: false,
+          duration_ms: 31200,
+          detail: "quota or entitlement exceeded: G4 unavailable on Compute-1 (HTTP 503); if this is a newly entitled Colab account, open https://colab.research.google.com/ once in a browser",
+        },
+      ],
+    })
+    const gateSpy = vi.spyOn(api.orchestrator, "updateGate").mockResolvedValue(statusMock.cohorts[0])
+
+    const { container } = render(<LLM />)
+    await screen.findByText("https://api.generalcompute.com/v1")
+    expect(screen.getByText("Model providers, catalog, role chains and daily budgets. Role changes take effect on the next call.")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Routing" }))
+    expect(await screen.findByText("https://cammut.example/v1/llm")).toBeInTheDocument()
+    expect(container.querySelector("select")).toBeNull()
+
+    // Prompt field starts clean and empty (zero hardcoded sample prompts)
+    const promptBox = screen.getByLabelText("Prompt") as HTMLTextAreaElement
+    expect(promptBox.value).toBe("")
+    await user.type(promptBox, "Verify invariant")
+    await user.click(screen.getByRole("button", { name: "Check route" }))
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("Stage: cyber-audit")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Compute" }))
+    await waitFor(() => expect(colabPingSpy).toHaveBeenCalled())
+    await waitFor(() => expect(arPingSpy).toHaveBeenCalled())
+    expect(await screen.findByText("7497.15 CU (12.35 CU/h)")).toBeInTheDocument()
+    expect(screen.getByText("AgentRun $265")).toBeInTheDocument()
+    expect(screen.getByText(/europe-west4-a/)).toBeInTheDocument()
+    expect(container.querySelector("select")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Probe GPUs" }))
+    await waitFor(() => expect(probeSpy).toHaveBeenCalledWith(expect.objectContaining({ gpus: ["G4", "A100", "H100"], keep_first: true })))
+    expect(await screen.findByText("No capacity (503)")).toBeInTheDocument()
+    expect(screen.queryByText(/newly entitled Colab account/i)).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Sign off G5" }))
+    await waitFor(() => expect(gateSpy).toHaveBeenCalledWith("coh-ab12cd", expect.objectContaining({ gate: "G5", status: "verified" })))
+  })
 })
