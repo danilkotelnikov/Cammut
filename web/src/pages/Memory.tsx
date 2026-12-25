@@ -382,6 +382,13 @@ export function Memory() {
       .then((list) => {
         setProjects(list)
         if (list.length > 0) setProject((p) => p || list[0].name)
+        else {
+          setNotes([])
+          api.memory
+            .status()
+            .then(setStatus)
+            .catch((e) => setError(msg(e)))
+        }
       })
       .catch((e) => {
         setProjects([])
@@ -780,7 +787,11 @@ export function Memory() {
 
           {empty ? (
             <div className="cm-card">
-              <p className="cm-empty">Agents save notes with memory_remember and memory_handoff. Saved notes appear here.</p>
+              <p className="cm-empty">
+                {tab === "brief"
+                  ? "No brief yet. A brief appears after a project has notes."
+                  : "Agents save notes with memory_remember and memory_handoff. Saved notes appear here."}
+              </p>
             </div>
           ) : (
             <>

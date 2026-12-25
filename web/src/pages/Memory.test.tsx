@@ -346,6 +346,26 @@ describe("Memory", () => {
     expect(await screen.findByText(/Agents save notes with memory_remember and memory_handoff/)).toBeInTheDocument()
   })
 
+  it("loads the status strip when the note store has no projects", async () => {
+    vi.mocked(api.memory.projects).mockResolvedValue([])
+    vi.mocked(api.memory.status).mockResolvedValue(status({ projects: 0, notes: 0, briefs: 0 }))
+    render(<Memory />)
+    expect(await screen.findByText(/Agents save notes with memory_remember and memory_handoff/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText("Memory status")).toHaveTextContent("0 notes, 0 briefs"))
+    expect(screen.getByLabelText("Memory status")).not.toHaveTextContent("Loading")
+    expect(api.memory.status).toHaveBeenCalled()
+  })
+
+  it("shows a brief empty state when no project exists", async () => {
+    vi.mocked(api.memory.projects).mockResolvedValue([])
+    const user = userEvent.setup()
+    render(<Memory />)
+    expect(await screen.findByText(/Agents save notes with memory_remember and memory_handoff/)).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Briefs" }))
+    expect(screen.queryByText(/Agents save notes with memory_remember and memory_handoff/)).not.toBeInTheDocument()
+    expect(screen.getByText(/No brief yet/)).toBeInTheDocument()
+  })
+
   it("does not overwrite a new project's notes or status with an earlier response", async () => {
     let oldNotes!: (value: MemNote[]) => void
     let oldStatus!: (value: MemStatus) => void
