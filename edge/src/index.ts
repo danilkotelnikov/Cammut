@@ -62,7 +62,7 @@ function harden(res: Response): Response {
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const { pathname } = new URL(request.url);
     if (pathname === "/.well-known/security.txt" && request.method === "GET") {
       return harden(
@@ -87,6 +87,6 @@ export default {
         ),
       );
     }
-    return harden(provider(env).fetch(request, env, ctx));
+    return harden(await provider(env).fetch(request, env, ctx));
   },
 } satisfies ExportedHandler<Env>;
