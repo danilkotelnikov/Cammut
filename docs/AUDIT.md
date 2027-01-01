@@ -27,7 +27,7 @@ Cammut 1.0.0 holds a strong baseline: strict CSP on the static site, OAuth 2.1 w
 | C-09 | Low | Consistency | Open | GitHub release `v1.0.0` was published 9.XII.2026; the site changelog lists 1.0.0 at 26.XII.2026. | Use one release date, or label 26.XII.2026 as the console and site refresh. |
 | C-10 | Info | Performance | Open | Console JS is 498,336 B raw and 147,492 B gzip (2.44 s transfer from Moscow in one sample); CSS 30,074 B and 6,513 B gzip; HTML shell 546 B. | Split routes with dynamic import; keep the first-load bundle under 100,000 B gzip. |
 | C-11 | Info | Load balance | Open | `cammut.cc` and `app.cammut.cc` resolve to one IPv4 address `130.12.44.137` (Caddy, no IPv6, no CDN); `mcp.cammut.cc` sits on Cloudflare anycast (`104.21.16.1`, `104.21.32.1`) in front of one origin through Tunnel; site assets use `max-age=3600` and HTML `no-cache`. | Proxy apex and app through Cloudflare, publish AAAA records, serve hashed assets with a one-year immutable cache, and keep a one-page restore runbook. |
-| C-12 | Low | Quality | Open | Full `go test ./...` had one failure in `internal/admin` (`TestHindsightHTTPFallbackValidationRedactionAndSSRF`, netguard dial timeout); the test passed alone in 2.35 s. | Run the test at `-count=20` in CI and fix the nondeterminism at its seam. |
+| C-12 | Low | Quality | Open | Two tests flaked under cold parallel load: `TestHindsightHTTPFallbackValidationRedactionAndSSRF` in `internal/admin` (netguard dial timeout) and `TestRawLifecycleInitializeListCallPingAndErrors` in `internal/gateway` (10.02 s client timeout); each passed alone (2.35 s and 0.30 s) and on suite rerun (10.8 s). | Run both at `-count=20` in CI and fix the nondeterminism at their seams. |
 
 ### Verified controls and false positives
 
@@ -113,7 +113,7 @@ False positives reconciled against source: LLM body cap already enforced with a 
 | Command | Result |
 |---|---|
 | `go test ./internal/gateway ./internal/web ./cmd/cammut -count=1` | ok: gateway 52.0 s, web 5.1 s, cmd/cammut 14.0 s |
-| `go test ./...` | 24 packages ok, 1 flake in `internal/admin` (passed alone in 2.35 s) |
+| `go test ./...` | 24 packages ok; 2 load flakes (admin Hindsight, gateway conformance), each passed alone and on rerun |
 | `npm test` in `web/` | 20 files, 167 tests passed in 89.6 s |
 | `node site/build.mjs && node site/check.mjs` | 26 files, 282.0 KiB, all checks passed; CSS 14,800 B, app.js 8,827 B, setup.js 9,578 B |
 | `http_tls_audit` on four hosts | recorded; re-run after deploy to confirm new headers |
