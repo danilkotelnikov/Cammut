@@ -7,6 +7,16 @@ type Ctx = OAuthResourceContext<Props> & { props: Props };
 /** Tokens look like `userId:grantId:secret`; userId never contains `:`. */
 const grantOf = (token: string) => token.split(":")[1] ?? "";
 
+/** Scopes named for this one grant in EXTRA_GRANT_SCOPES, added to the scopes the owner approved. */
+export function scopeFor(env: Env, grant: string, approved: string): string {
+  const extra = (env.EXTRA_GRANT_SCOPES ?? "")
+    .split(";")
+    .map((e) => e.split("="))
+    .find(([g]) => g?.trim() === grant)?.[1];
+  const all = [...approved.split(" "), ...(extra ?? "").split(",")].map((s) => s.trim()).filter(Boolean);
+  return [...new Set(all)].join(" ");
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { props, auth } = ctx as unknown as Ctx;
@@ -14,7 +24,8 @@ export default {
 
     let pass: string;
     try {
-      pass = await signPass(env, { sub: props.sub, grant: grantOf(auth.token), scope: props.scope, cip });
+      const grant = grantOf(auth.token);
+      pass = await signPass(env, { sub: props.sub, grant, scope: scopeFor(env, grant, props.scope), cip });
     } catch {
       return Response.json({ error: "server_error" }, { status: 500 });
     }

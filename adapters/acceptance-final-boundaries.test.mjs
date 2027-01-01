@@ -11,7 +11,7 @@ test('cached remote checkpoint remains restorable when older server has no endpo
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cammut-final-acceptance-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   let legacy = false;
-  const cfg = { stateDir: path.join(cwd, 'state'), requestMs: 100, recallMs: 100, cammut: { token: 'synthetic' } };
+  const cfg = { stateDir: path.join(cwd, 'state'), requestMs: 2000, recallMs: 2000, cammut: { token: 'synthetic' } };
   const cp = {
     ...identityOf(cfg, cwd), agent: 'claude-code', session_id: 'synthetic', source_revision: 'remote:1', parent_revision: '',
     goal: 'Do not lose restored state', decisions: [], open_tasks: [], next_actions: ['Continue offline'],

@@ -74,18 +74,16 @@ export default {
     // The library answers only the path-inserted form (.../oauth-protected-resource/mcp) and 404s the
     // bare one, which some clients still try. Same document for both.
     if (pathname === "/.well-known/oauth-protected-resource" && request.method === "GET") {
-      return harden(
-        Response.json(
-          {
-            resource: resourceOf(env),
-            authorization_servers: [env.PUBLIC_ORIGIN.replace(/\/$/, "")],
-            scopes_supported: supportedScopes(env),
-            bearer_methods_supported: ["header"],
-            resource_name: PRODUCT,
-          },
-          { headers: { "Access-Control-Allow-Origin": "*" } },
-        ),
-      );
+      return harden(Response.json(
+        {
+          resource: resourceOf(env),
+          authorization_servers: [env.PUBLIC_ORIGIN.replace(/\/$/, "")],
+          scopes_supported: supportedScopes(env),
+          bearer_methods_supported: ["header"],
+          resource_name: PRODUCT,
+        },
+        { headers: { "Access-Control-Allow-Origin": "*" } },
+      ));
     }
     return harden(await provider(env).fetch(request, env, ctx));
   },
