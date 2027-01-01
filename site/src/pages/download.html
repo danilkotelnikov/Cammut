@@ -1,18 +1,24 @@
 <div class="wrap prose">
-<p class="kicker">Latest: {{latest}}</p>
 <h1>Download</h1>
-<p>Cammut is a single static Go binary plus a web console, shipped as a container image. Every release lists its SHA-256 here.</p>
+<p>Cammut {{latest}} ships as a static Go binary with the web console embedded, alongside container images and interactive setup scripts for Linux (<code>amd64</code>, <code>arm64</code>, <code>ppc64le</code>) and Windows (<code>amd64</code>).</p>
 
 <h2>Files</h2>
 {{downloads}}
 
-<h2>Verify a download</h2>
-<figure class="code"><figcaption><span>bash</span><button type="button" class="copy" data-copy>COPY</button></figcaption><pre><code>sha256sum -c cammut-SHA256SUMS      # Linux
-Get-FileHash .\cammut-{{latest}}-linux-amd64 -Algorithm SHA256   # PowerShell</code></pre></figure>
-<p>Compare the output with the checksum in the table. If they differ, do not run the file.</p>
+<h2>Verify a checksum</h2>
+<figure class="code"><figcaption><span>bash</span><button type="button" class="copy" data-copy>Copy</button></figcaption><pre><code>sha256sum -c cammut-SHA256SUMS</code></pre></figure>
+<figure class="code"><figcaption><span>powershell</span><button type="button" class="copy" data-copy>Copy</button></figcaption><pre><code>Get-FileHash .\cammut-{{latest}}-windows-amd64.zip -Algorithm SHA256</code></pre></figure>
+<p>Compare the output against the digest listed for your release archive. Stop if the values do not match.</p>
 
-<h2>Run it</h2>
-<p>The <a href="/docs/quickstart/">quickstart</a> goes from a fresh server to a connected agent in about ten minutes. It needs Docker and, for public HTTPS, a reverse proxy such as Caddy.</p>
+<h2>Install with Docker Compose or CLI</h2>
+<figure class="code"><figcaption><span>bash</span><button type="button" class="copy" data-copy>Copy</button></figcaption><pre><code># Build and start with Docker Compose
+export CAMMUT_SITE_ORIGIN=https://app.cammut.cc
+docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml run --rm -it cammut admin create -username you
+
+# Or run the interactive installer from a release archive
+sudo ./install.sh --mode domain --domain cammut.example.org --admin-user you --enable-services</code></pre></figure>
+<p>Follow the <a href="/docs/quickstart/">quickstart</a> for full TLS, vault key, and OAuth setup, or open the live <a href="{{console_url}}" rel="noopener noreferrer">Cammut Console</a>.</p>
 
 <h2>Changelog</h2>
 {{changelog}}

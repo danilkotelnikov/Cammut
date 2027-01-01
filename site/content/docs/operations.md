@@ -1,56 +1,48 @@
 ---
 title: Operations
 order: 9
-kicker: Run it
-description: Backups, upgrades with rollback, health checks and troubleshooting.
+description: Backups, health checks, live service probes, upgrades with rollback, and troubleshooting.
 ---
 
 # Operations
 
-## What to back up
+## Backups
 
-| What | Why | How |
+| Asset | Purpose | Command |
 |---|---|---|
-| The vault key | Without it every stored secret is unreadable | Copy `cammut-vault.key` somewhere separate from the server |
-| The database | Tokens, upstreams, console accounts, notes, audit | `cammut admin db-snapshot -out PATH [-keep N]` makes a consistent `VACUUM INTO` copy while Cammut is writing. Use it instead of tarring the live volume |
-| The archive | Ciphertext of your transcripts | `deploy/replicate-archive REMOTE:PATH` (rclone) and verify the replica |
-| Your age private keys | Reading the archive | Keep them off the server (see [Encrypted archive](/docs/archive/)) |
+| Vault key | Decrypts stored secrets | Copy `cammut-vault.key` offline |
+| SQLite database | Tokens, OAuth clients/grants, upstreams, notes, audit | `cammut admin db-snapshot -out PATH [-keep N]` |
+| Encrypted archive | Transcript ciphertext | `deploy/replicate-archive REMOTE:PATH` |
+| `age` private keys | Archive recovery | Store offline away from the server |
 
-A nightly job that snapshots the database and prunes old copies is enough for one operator.
-
-## Health checks
+## Health and readiness checks
 
 ```bash
-curl -fsS https://cammut.example.org/healthz             # gateway answers
-docker compose -f deploy/compose.yaml logs --tail 20 cammut
-cammut version                                           # prints the running version
+curl -fsS https://app.cammut.cc/healthz
+curl -fsS https://app.cammut.cc/readyz
+curl -fsS https://app.cammut.cc/.well-known/oauth-authorization-server
+cammut version
 ```
 
-`deploy/smoke.sh` runs a post-deploy check list. Set `CAMMUT_SMOKE_TOKEN` to also check `GET /v1/memory/status`.
+`/readyz` returns HTTP `200` when core subsystems are healthy (or `503` when degraded) along with JSON status for `store`, `vault`, `memory_vectors`, `archive`, `llm`, `upstreams_total`, `upstreams_healthy`, `version`, and `web_hash`.
 
-On start the log shows `cammut listening ... version X` and `archive reconcile: temp=0 missing=0`.
+Authenticated operators can inspect live concurrent probes for every hosted service via `GET /api/v1/services` (add `?refresh=1` to bypass the 10-second cache) or in the console under **Servers, Hosted Services**.
 
-## Upgrade with a rollback path
+## Upgrade and rollback
 
-1. Back up: `cammut admin db-snapshot`.
-2. Tag the running image so you can return to it: `docker tag cammut:0.3.0 cammut:0.3.0-pre-0.4.0`.
-3. Unpack the new release, then `docker compose -f deploy/compose.yaml build` and `up -d`.
-4. Read the log line with the new version, run `deploy/smoke.sh`.
-5. If anything is wrong: restore the previous compose file and image tag, `up -d` again. Older images ignore tables they do not know about.
+1. Snapshot the database with `cammut admin db-snapshot`.
+2. Tag the running container image for rollback before building.
+3. Rebuild and restart: `docker compose -f deploy/compose.yaml build && docker compose -f deploy/compose.yaml up -d`.
+4. Confirm `cammut listening` prints `version 1.0.0` and run `curl -fsS .../readyz`.
+5. Roll back by restoring the previous image tag and compose file; additive migrations leave older tables intact.
 
 ## Troubleshooting
 
-| Symptom | Likely cause |
+| Symptom | Likely cause and fix |
 |---|---|
-| Agent gets `401` | Token wrong, revoked or expired. Tokens from the console expire (default 30 days) |
-| `cammut_servers` is empty | The token's scopes do not include any upstream. `cammut token list`, then `token scopes` |
-| An upstream shows `unreachable` | The upstream is down or blocks your server; stale tools are still listed |
-| Console is off, gateway works | The vault key file is missing or unreadable by uid 65532. The log says which |
-| Container will not start after a deploy | Docker created a *directory* where the vault key file should be, because the container started before the file existed |
-| Memory hooks print nothing | They are failing open. Run `sm.mjs status` and read `hook.log` in `~/.claude/state/shared-memory/` |
-| Recall is full-text only | No `-tei-url`. See [Memory](/docs/memory/) |
-| Memory recall went quiet | The token expired |
-
-## Logs and state
-
-Container logs rotate (10 MB × 3). On your computer the adapters keep `hook.log`, a `spool/` of pending chunks (failed ones are parked in `spool/failed/` and deleted after 14 days) and an `outbox/` of encrypted archive segments in `~/.claude/state/shared-memory/`.
+| Client receives `401` | Token wrong, revoked, or expired. Check **Connect, Tokens** or re-authorize OAuth |
+| `cammut_servers` returns empty | Token scopes do not include any upstream; update with `cammut token scopes` or in the console |
+| Library status shows degraded | Verify `CAMMUT_TEI_URL` and `CAMMUT_RERANK_URL` reachability in **Servers, Hosted Services** |
+| Console disabled at startup | `vault.key` missing or unreadable by uid `65532` |
+| Recall stays full-text only | `CAMMUT_TEI_URL` is unset or unreachable; check logs for TEI probe errors |
+| Hooks print nothing | Hooks fail open; run `node ~/.claude/scripts/shared-memory/sm.mjs status` |

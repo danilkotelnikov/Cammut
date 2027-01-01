@@ -1,9 +1,9 @@
 {
   "name": "cammut-site",
   "private": true,
-  "version": "0.4.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Static project site for Cammut: Markdown in, plain HTML out. No runtime framework.",
+  "description": "Static project site for Cammut 1.0.0: Markdown in, plain HTML out. No runtime framework.",
   "scripts": {
     "build": "node build.mjs",
     "serve": "node serve.mjs",

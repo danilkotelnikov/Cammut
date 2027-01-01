@@ -66,7 +66,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 	for _, p := range []string{"/console/", "/console/assets/app-abc123.js", "/console/assets/nope.js"} {
 		w := get(h, "GET", p)
 		csp := w.Header().Get("Content-Security-Policy")
-		for _, want := range []string{"default-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"} {
+		for _, want := range []string{"default-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'"} {
 			if !strings.Contains(csp, want) {
 				t.Fatalf("%s: CSP %q lacks %q", p, csp, want)
 			}
@@ -76,6 +76,9 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 		}
 		if w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Fatalf("%s: headers %v", p, w.Header())
+		}
+		if w.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" || !strings.Contains(w.Header().Get("Permissions-Policy"), "camera=()") {
+			t.Fatalf("%s: hardening headers %v", p, w.Header())
 		}
 	}
 }

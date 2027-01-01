@@ -1,0 +1,35 @@
+{
+  "window": "19.XII.2026 to 1.I.2027",
+  "items": [
+    {
+      "date": "21.XII.2026",
+      "title": "Arc Harness 0.8.0",
+      "text": "Pure-Rust streaming gateway, Phase 8 HoH SOTA gates, single-directory compaction and CI overhaul released.",
+      "level": "measured"
+    },
+    {
+      "date": "26.XII.2026",
+      "title": "Cammut console refresh",
+      "text": "The 1.0.0 enterprise console with cream C2 design tokens, seven pages and live service probes is served at app.cammut.cc.",
+      "level": "measured"
+    },
+    {
+      "date": "28.XII.2026",
+      "title": "Arc Harness 1.0.0 merged",
+      "text": "PR #56 merged: six-model routing, Pi Roam parity, OffSec scope guards and three calibrated decision models.",
+      "level": "measured"
+    },
+    {
+      "date": "30.XII.2026",
+      "title": "1.0.0 release verification",
+      "text": "233 Rust tests, 954 Node tests, 35 Python crawler tests, 26 live doctor checks and 60 version-sync targets passed.",
+      "level": "measured"
+    },
+    {
+      "date": "1.I.2027",
+      "title": "Site and audit refresh",
+      "text": "cammut.cc aligns with the console design system; the audit report and design plan ship in the repository.",
+      "level": "measured"
+    }
+  ]
+}

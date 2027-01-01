@@ -1,10 +1,22 @@
 {
-  "latest": "0.4.0",
+  "latest": "1.0.0",
   "downloads": [],
   "versions": [
     {
+      "version": "1.0.0",
+      "date": "26.XII.2026",
+      "notes": [
+        "Unified MCP gateway behind /mcp with lazy four-tool discovery, direct:UPSTREAM profiles, and Ed25519 edge pass verification.",
+        "OAuth 2.1 authorization server with RFC 7591 Dynamic Client Registration, public PKCE clients, custom native app redirect schemes, and scope trimming on consent.",
+        "Shared memory stack combining Hindsight HA, Library-1M, Cammuteur-R1 reranker, and TEI embeddings (bge-m3) with background backfill for missing note vectors.",
+        "LLM gateway (/v1/llm and /v1/llm/v1) compatible with OpenAI and Anthropic SDKs.",
+        "Compute integrations for Docker Sandboxes (sbx) and Colab Pro+ GPU pools, deployed across IBM US and Advin hosts.",
+        "Consolidated 7-page web console (/console/) with warm paper design tokens, live /api/v1/services probes, /api/v1/overview summary, and /readyz readiness endpoint."
+      ]
+    },
+    {
       "version": "0.4.0",
-      "date": "2026-10-18",
+      "date": "18.X.2026",
       "notes": [
         "Memory: note store with full-text recall and optional vector recall, a deterministic project brief, REST under /v1/memory/* and an in-process memory MCP upstream (profile direct:memory).",
         "Adapters for Claude Code, Codex CLI and Warp (project brief at session start, recall on prompt, handoff on stop).",
@@ -14,7 +26,7 @@
     },
     {
       "version": "0.3.0",
-      "date": "2026-10-16",
+      "date": "16.X.2026",
       "notes": [
         "Encrypted raw archive: transcripts stored as age ciphertext; the server holds no decryption key and no decrypt code.",
         "Retention sweeper that removes a local transcript only after proving the same bytes are archived, replicated offsite and recoverable.",
@@ -23,7 +35,7 @@
     },
     {
       "version": "0.2.0",
-      "date": "2026-10-10",
+      "date": "10.X.2026",
       "notes": [
         "Console at /console/: password plus authenticator code login, optional GitHub sign-in, token and upstream management, audit view.",
         "Vault key for stored secrets (admin vault-init). Without it the gateway still runs and the console stays off."
@@ -31,14 +43,14 @@
     },
     {
       "version": "0.1.2",
-      "date": "2026-10-10",
+      "date": "10.X.2026",
       "notes": [
         "Public HTTPS behind a reverse proxy, token scope editing (token scopes), GitHub MCP as a third upstream."
       ]
     },
     {
       "version": "0.1.1",
-      "date": "2026-10-10",
+      "date": "10.X.2026",
       "notes": [
         "Review pass: bounded audit rows, one POST is one JSON-RPC message, upstream redirects never followed, bearer attached only to the upstream's own host, response bodies capped at 8 MiB, stale tool lists served while one refresh runs."
       ]

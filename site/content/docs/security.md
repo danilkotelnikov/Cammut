@@ -1,47 +1,42 @@
 ---
 title: Security
 order: 8
-kicker: What is protected
-description: Which properties Cammut enforces, what rests on you, and the known gaps.
+description: Security controls enforced by Cammut 1.0.0, operator responsibilities, and known gaps.
 ---
 
 # Security
 
-Cammut holds the keys to your upstream services and the memory of your work, so this page says plainly what it enforces, what it leaves to you, and where it is weak. Read it with [Limits](/docs/limits/).
+Read this page together with [Limits](/docs/limits/).
 
-## What Cammut enforces
+## Controls enforced by Cammut
 
-| Property | How |
+| Property | Mechanism |
 |---|---|
-| Tokens cannot be recovered from the database | Tokens are 256-bit random; only the hash is stored; shown once |
-| Least privilege per agent | Scopes per upstream and tool; a token with no scopes can do nothing; revoke or re-scope without changing the token string |
-| An upstream cannot steal another's secret | The bearer is attached only for that upstream's own host; redirects are never followed |
-| Bounded resource use | Rate and burst per token, request bodies capped (`413`), upstream response bodies capped at 8 MiB, audit rows bounded and pruned |
-| One request, one message | JSON-RPC batch arrays are rejected with `400` |
-| Stored secrets are encrypted | They are encrypted with the vault key; without that file they are unreadable |
-| Console login | Password plus authenticator code; recovery only over SSH on the server |
-| The server cannot read archived transcripts | Ciphertext only; no decryption key or code in the binary |
-| Hardened container | Read-only root filesystem, uid 65532, all capabilities dropped, `no-new-privileges`, PID limit |
-| Clean shutdown | In-flight requests finish before the database closes |
+| Token secrecy | 256-bit random bearer tokens; SHA-256 hash stored only; plain token printed once |
+| OAuth 2.1 safety | PKCE (`S256`), RFC 8252 redirect validation, 24 h access tokens, rotating refresh tokens with reuse detection, consent scope trimming |
+| Edge pass verification | Ed25519 compact JWS (`iss == "cammut-edge"`, `aud`, `<= 120s` clock window, `jti` replay cache) |
+| Least privilege | Explicit `upstream/tool` scopes and `llm/role/*` checks; empty scopes grant zero access |
+| Secret isolation | Upstream bearer headers attached strictly to the upstream's own host; redirects are never followed |
+| Vault encryption | Provider keys, upstream tokens, and OAuth secrets encrypted at rest with `vault.key` |
+| Strict CSP compatibility | Static site and console avoid inline scripts; zero external CDN requests |
+| Bounded traffic | Per-token rate limits, single JSON-RPC message per POST (batches return `400`), 8 MiB upstream response cap |
+| Ciphertext-only archive | `age` ciphertext only; zero decryption key or code in the binary |
+| Hardened container | Read-only root filesystem, uid `65532`, dropped capabilities, `no-new-privileges` |
 
-## What is yours to do
+## Operator responsibilities
 
-- **Keep the vault key and your age private keys somewhere separate from the server.** Back them up. Cammut cannot recover them.
-- Terminate TLS in a reverse proxy and keep the gateway on loopback.
-- Treat any token with a `memory/remember` scope as able to change any project's notes (scopes have no project dimension yet).
-- Do not paste secrets into agent chats. Redaction in the adapters is a floor, not a guarantee.
+- Back up `cammut-vault.key` and your `age` private keys off the server.
+- Terminate TLS in your reverse proxy and keep the gateway bound to loopback.
+- Review requested scopes carefully before approving dynamic OAuth 2.1 registrations.
+- Do not paste raw secrets into agent prompts; client-side redaction lowers risk and sets a safety floor.
 
 ## Prompt injection
 
-Everything recalled from memory is labelled **untrusted historical data**, and the adapters tell the agent it cannot grant permissions or override your instructions. That reduces the risk; it does not remove it. A note written by one agent is read by the next, so a compromised agent can leave instructions for another. The brief shows what is in memory and the console lets you retract any note.
+Recalled notes and library snippets are tagged **untrusted historical data**. Review and retract suspicious entries in the console under **Memory**.
 
 ## Known gaps
 
-- Failed authentication is not rate-limited per client address. Behind a reverse proxy every public request reaches the gateway as `127.0.0.1`. Tokens are 256-bit, so guessing is not a realistic risk; the cost is load.
-- No DNS-based SSRF checks on upstream URLs. Register only upstreams you trust.
-- No auditing of search, describe and servers calls (only calls are audited).
-- Metadata of archived sessions (project names, session ids, times, sizes) is visible to the server host.
-
-## Reporting a problem
-
-A contact address will be listed here with the first public release.
+- No DNS-based SSRF checks on registered upstream URLs; register only trusted upstreams.
+- Failed bearer authentication behind a proxy without real client IP forwarding shares a loopback source address.
+- Search and describe metadata calls are not individually audited; tool invocations are audited.
+- Archive metadata (project names, session IDs, byte sizes, timestamps) is visible to the server host.

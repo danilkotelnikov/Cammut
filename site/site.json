@@ -1,6 +1,7 @@
 {
   "tagline_short": "MCP",
-  "description": "Cammut is a self-hosted MCP gateway with agent memory: register your MCP servers once, give each agent a scoped token, reach everything through one endpoint.",
-  "endpoint_placeholder": "https://cammut.example.org/mcp",
-  "measured": "Measured on a 4-vCPU VPS, release 0.1 (2026-10-10)"
+  "description": "Cammut 1.0.0 is a self-hosted MCP gateway, OAuth 2.1 authorization server, LLM router, and shared agent memory platform behind a single /mcp endpoint.",
+  "endpoint_placeholder": "https://app.cammut.cc/mcp",
+  "console_url": "https://app.cammut.cc/console/",
+  "measured": "Measured on a 4-vCPU VPS (release 0.1 baseline, 10.X.2026)"
 }
