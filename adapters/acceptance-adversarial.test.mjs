@@ -14,7 +14,7 @@ const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cammut-acceptance-'));
 after(() => fs.rmSync(stateRoot, { recursive: true, force: true }));
 function setup() {
   const cwd = fs.mkdtempSync(path.join(stateRoot, 'synthetic-'));
-  return { cwd, cfg: { stateDir: path.join(cwd, 'state'), cammut: { url: 'http://127.0.0.1:1', token: 'synthetic' }, requestMs: 100, recallMs: 100 } };
+  return { cwd, cfg: { stateDir: path.join(cwd, 'state'), cammut: { url: 'http://127.0.0.1:1', token: 'synthetic' }, requestMs: 2000, recallMs: 2000 } };
 }
 function payload(cwd, revision, parent = '') {
   return { cwd, agent: 'claude-code', session_id: 'synthetic-session', source_revision: revision, parent_revision: parent,

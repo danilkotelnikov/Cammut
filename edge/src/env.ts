@@ -15,6 +15,8 @@ export interface Env {
   MCP_SERVERS: string;
   /** Optional. When set, GitHub sign-in goes straight to GitHub (no Appwrite). */
   GITHUB_CLIENT_ID?: string;
+  /** Optional. `grantId=scope,scope;grantId=...`: scopes added to one approved link, e.g. new servers for Gemini. */
+  EXTRA_GRANT_SCOPES?: string;
   ORIGIN_URL: string;
   // secrets (wrangler secret put)
   EDGE_SIGNING_KEY: string;

@@ -1,76 +1,65 @@
 ---
 title: Install and configure
 order: 4
-kicker: Server
-description: Server flags, volumes, console access, GitHub sign-in and recovery.
+description: Server flags, environment variables, volumes, console authentication, and upgrades.
 ---
 
 # Install and configure
 
 ## Requirements
 
-- Docker with Compose. The image is a static Go binary plus the built console; it runs as uid 65532 with a read-only root filesystem, all capabilities dropped and `no-new-privileges`.
-- About 256 MB of memory is enough for the gateway (the shipped compose file sets a 256 MB limit; idle use is around 17 MB). Memory features and archives need disk, not RAM.
-- A reverse proxy for public HTTPS. Cammut itself speaks plain HTTP on loopback.
+- Linux host with Docker Compose, or a Cammut 1.0.0 binary (`amd64`, `arm64`, or `ppc64le`). The container runs as uid `65532` with a read-only root filesystem, dropped capabilities, and `no-new-privileges`.
+- 256 MB RAM is sufficient for the gateway alone. Co-hosted services (Hindsight, TEI embeddings, reranker) need additional memory according to model size.
+- Reverse proxy (such as Caddy) terminating TLS in front of loopback port `7421`.
 
-## Server flags
-
-`cammut serve` takes these flags (shown with their defaults):
+## Server flags (`cammut serve`)
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-db` | `/var/lib/cammut/cammut.db` (env `CAMMUT_DB`) | SQLite file |
-| `-listen` | `127.0.0.1:7421` | Gateway address; the console API for your reverse proxy also lives here |
-| `-admin-listen` | empty | Private console listener, loopback only, reach it through SSH (for example `127.0.0.1:7422`) |
-| `-site-origin` | empty | Public origin of the console, for example `https://cammut.example.org` |
-| `-rate`, `-burst` | `20`, `40` | Requests per second and burst, per token |
-| `-vault-key` | default key path | Vault key file. If it cannot be loaded the console is off and the log says why |
-| `-archive-dir` | `/data/archive` | Where age-encrypted archive segments live |
-| `-archive-max-bytes` | 20 GiB | Archive quota |
-| `-archive-min-free` | 5 GiB | Refuse archive writes if free disk would drop below this |
-| `-tei-url` | empty | text-embeddings-inference base URL for note vectors; key in env `TEI_API_KEY`. Empty means full-text recall only |
-| `-tei-model` | `paraphrase-multilingual-MiniLM-L12-v2` | Label stored with each vector. Vectors with another label are ignored |
-| `-public-login` | off | Allow password and GitHub login on `-listen`. Only safe once real client addresses reach the server |
-| `-public-login-github-only` | off | Allow GitHub sign-in, not the password form, on `-listen`. Safe behind a proxy that hides client addresses, because no password can be guessed. The authenticator code is still asked unless `GITHUB_SIGNIN=direct` is set |
+| `-db` | `/var/lib/cammut/cammut.db` (env `CAMMUT_DB`) | SQLite database path |
+| `-listen` | `127.0.0.1:7421` | Gateway HTTP listener (MCP, OAuth, REST, proxied console) |
+| `-admin-listen` | empty | Private loopback-only console listener (SSH tunnel) |
+| `-llm-listen` | empty | Restricted listener serving only `/healthz` and `/v1/llm/` |
+| `-site-origin` | empty | Public HTTPS origin of the console and OAuth issuer |
+| `-rate`, `-burst` | `20`, `40` | Per-token rate limit and burst allowance |
+| `-vault-key` | default key path | Vault encryption key file |
+| `-archive-dir` | `/data/archive` | Directory for `age`-encrypted archive segments |
+| `-archive-max-bytes` | `21474836480` (20 GiB) | Archive storage quota |
+| `-archive-min-free` | `5368709120` (5 GiB) | Minimum free disk space guard |
+| `-tei-url` | env `CAMMUT_TEI_URL` | TEI embeddings server URL (key in `TEI_API_KEY`) |
+| `-tei-model` | env `CAMMUT_TEI_MODEL` or `BAAI/bge-m3` when URL set | Vector model label stored in `mem_vectors` |
+| `-public-login` | off | Enable password + GitHub console login on `-listen` |
+| `-public-login-github-only` | off | Enable GitHub login without password form on `-listen` |
 
-## Volumes
+## Additional environment variables
 
-| Path in the container | Holds |
+| Variable | Purpose |
 |---|---|
-| `/data` | The SQLite database and `archive/` segments. The only writable place |
-| `/etc/cammut/vault.key` | The vault key, mounted read-only from the host |
+| `CAMMUT_EDGE_PUBKEY` | Ed25519 public keys (`kid=base64_pub`) verifying edge passes |
+| `CAMMUT_EDGE_AUD` | Expected audience claim for Ed25519 edge passes |
+| `CAMMUT_HINDSIGHT_URL` | Hindsight HA endpoint probed by `/api/v1/services` |
+| `CAMMUT_RERANK_URL` | Cammuteur-R1 reranker base URL for Library-1M and health probes |
+| `CAMMUT_AGY_URL` | AGY CLI bridge URL (default `http://127.0.0.1:18889`) |
+| `CAMMUT_IBMCLOUD_URL` | Optional IBM Cloud MCP endpoint override |
+| `CAMMUT_BLOODHOUND_URL` | BloodHound CE health probe URL (default `http://127.0.0.1:8080`) |
+| `CAMMUT_DECEPTICON_URL` | Decepticon stack probe URL (default `http://127.0.0.1:12024`) |
+| `CAMMUT_RECALL_GATE` | Optional comma-separated cosine gate thresholds (`base,short,long`) |
 
-## Console access
+## Console authentication
 
-The console lives at `/console/` and has two doors.
+The console at `/console/` requires a password plus six-digit TOTP authenticator code, with optional GitHub OAuth sign-in:
 
-1. **Private listener (default).** Start with `-admin-listen 127.0.0.1:7422`, then `ssh -L 7422:127.0.0.1:7422 you@server` and open `http://cammut.localhost:7422/console/`. Using `127.0.0.1` also works, but then the cookie is shared with every other local web app on that address.
-2. **Public name.** Turn on `-public-login` only after real client addresses reach the server. Behind a reverse proxy every request otherwise looks like `127.0.0.1`, and failed logins cannot be limited per client.
-
-Login is a password plus a six-digit authenticator code.
-
-### Optional GitHub sign-in
-
-GitHub only proves who you are; the authenticator code is still asked.
-
-1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App.
-2. Homepage `https://cammut.example.org`, callback `https://cammut.example.org/auth/github/callback`. Generate a client secret.
-3. On the server store both values and link your account:
+1. Create a GitHub OAuth App with callback `<origin>/auth/github/callback`.
+2. Store credentials in the vault and link your user:
 
 ```bash
 cammut admin secret set GITHUB_OAUTH_CLIENT_ID
 cammut admin secret set GITHUB_OAUTH_CLIENT_SECRET
-cammut admin github-link -username you -login YOUR_GITHUB_NAME
+cammut admin github-link -username you -login YOUR_GITHUB_LOGIN
 ```
 
-### Recovery
+Recovery over SSH: `cammut admin passwd` and `cammut admin totp-reset`.
 
-Lost password or authenticator: `cammut admin passwd` and `cammut admin totp-reset`, both on the server over SSH.
+## Multi-host deployment (IBM US + Advin)
 
-## Behind a reverse proxy
-
-Cammut turns off the SDK's localhost Host-header guard for public use, because the bearer token is the gate. Terminate TLS in the proxy and forward to `127.0.0.1:7421`. Keep port 80 open if your proxy obtains certificates over HTTP-01.
-
-## Upgrading
-
-Build the new image under a new tag, `up -d`, and read the log line `cammut listening ... version X`. Keep the previous image tag so you can roll back. Database migrations run at start. See [Operations](/docs/operations/).
+In the standard 1.0.0 topology, the gateway, console, OAuth server, Docker Sandboxes (`sbx`), and Colab Pro+ pool run on IBM US, while Hindsight HA, TEI (`bge-m3`), Cammuteur-R1 reranker, and AGY CLI Bridge run on Advin. `/api/v1/services` probes every configured service concurrently with a 2.5 s timeout and reports live host, status, and latency.

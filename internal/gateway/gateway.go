@@ -94,6 +94,15 @@ func Handler(d Deps) http.Handler {
 	if d.Console != nil {
 		mux.Handle("/console/", d.Console)
 	}
+	const securityTxt = "Contact: https://github.com/danilkotelnikov/Cammut/security/advisories/new\n" +
+		"Expires: 2027-12-31T23:59:59Z\nPreferred-Languages: en\n" +
+		"Canonical: https://cammut.cc/.well-known/security.txt\nPolicy: https://cammut.cc/docs/security/\n"
+	mux.HandleFunc("/.well-known/security.txt", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write([]byte(securityTxt))
+	})
 	if d.OAuth != nil {
 		mux.Handle("/.well-known/", d.OAuth)
 		mux.Handle("/oauth/", d.OAuth)
@@ -299,8 +308,10 @@ func authenticate(d Deps, next http.Handler) http.Handler {
 }
 
 func isLoopback(ip string) bool {
+	// Only a real loopback address is exempt from the failed-token throttle. An address that does not parse is unknown,
+	// so it stays tracked instead of inheriting the loopback exemption.
 	p := net.ParseIP(ip)
-	return p == nil || p.IsLoopback()
+	return p != nil && p.IsLoopback()
 }
 
 func unauthorized(w http.ResponseWriter, publicURL string) {

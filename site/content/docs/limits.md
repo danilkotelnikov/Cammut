@@ -1,41 +1,37 @@
 ---
 title: Limits
 order: 11
-kicker: Honest list
-description: What Cammut does not do yet, and which claims are not verified.
+description: Explicit design boundaries, security gaps, and unverified areas in Cammut 1.0.0.
 ---
 
 # Limits
 
-A tool you trust with your keys should tell you where it stops. This list comes from the project's own review notes.
+A gateway that handles credentials, memory, and model routing should state where it stops.
 
-## By design for now
+## Design boundaries
 
-- **One operator.** Token scopes have no project dimension: any token with `memory/remember` can change any project's notes. Fine for one person; decide before giving a less-trusted agent a write token.
-- **HTTP upstreams only.** Stdio MCP servers are on the roadmap.
-- **Upstream secrets come from environment variables** (`-bearer-env`). There is no managed OAuth flow for third-party apps and no catalogue of integrations.
-- **Direct egress only.** Cammut connects to upstreams from the server it runs on.
-- **No built-in agent.** Cammut serves agents; it does not run one.
+- **Single operator.** Scopes do not yet include a per-project dimension; a token granted `memory/remember` can modify notes in any project.
+- **HTTP upstreams.** Remote upstreams must speak streamable HTTP MCP. Local stdio servers require an adapter or HTTP bridge.
+- **Direct egress.** Cammut reaches registered upstreams directly from the host network.
+- **No bundled SaaS marketplace.** Connect your own MCP servers, model keys, and compute pools.
 
-## Search and recall
+## Search and retrieval
 
-- `cammut_search` matches English tool descriptions only; a query in another language returns nothing. A multilingual index using embeddings is planned.
-- Keyword search has no BM25 ranking.
-- Memory recall is full-text unless you run an embeddings server (see [Memory](/docs/memory/)).
+- `cammut_search` matches English tool descriptions when running keyword mode without vector indexing.
+- Keyword tool search does not apply BM25 weighting.
+- Note memory falls back to full-text search unless `CAMMUT_TEI_URL` is configured.
 
 ## Security gaps
 
-See [Security](/docs/security/#known-gaps): no per-client rate limit on failed authentication behind a proxy, no DNS-based SSRF checks, search and describe calls are not audited.
+See [Security](/docs/security/#known-gaps) for details on missing DNS-level SSRF checks, un-audited discovery calls, loopback source address sharing behind unforwarded proxies, and visible archive metadata.
 
-## Not verified
+## Items marked unverified
 
-These are stated plainly because the project's own notes mark them **unverified**:
+- Whether `claude --resume` accepts a transcript rebuilt from the redacted `age` archive.
+- Whether every Codex CLI release emits the transcript path identically in Stop hook payloads.
+- Warp memory relies on `AGENTS.md` instructions because Warp does not provide lifecycle hooks.
+- Hindsight retain assumes the upstream honors client-supplied `operation_id` values.
 
-- Whether `claude --resume` accepts a transcript restored from the archive.
-- Whether the Codex Stop hook payload always carries the transcript path, and whether a Codex session id is always the file name's trailing UUID. The Codex adapter was tested on synthetic rollouts only.
-- Memory with Warp depends on the agent following `AGENTS.md`; Warp has no hooks.
-- The Hindsight retain path assumes a server that honours a client-supplied `operation_id`; an upstream that does not parks the item as `operation_id_mismatch`.
+## Planned work (unscheduled)
 
-## Roadmap, no dates
-
-A scribe and memory consolidation, project-scoped token scopes, and stdio upstreams.
+Project-scoped memory permissions, multilingual tool search embeddings, and native stdio upstream management.
