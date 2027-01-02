@@ -18,7 +18,7 @@ Read this page together with [Limits](/docs/limits/).
 | Least privilege | Explicit `upstream/tool` scopes and `llm/role/*` checks; empty scopes grant zero access |
 | Secret isolation | Upstream bearer headers attached strictly to the upstream's own host; redirects are never followed |
 | Vault encryption | Provider keys, upstream tokens, and OAuth secrets encrypted at rest with `vault.key` |
-| Strict CSP compatibility | Static site and console avoid inline scripts; zero external CDN requests |
+| Strict CSP compatibility | The static site allows only same-origin scripts and styles. The console avoids inline scripts and external CDN requests; inline style attributes remain allowed. |
 | Bounded traffic | Per-token rate limits, single JSON-RPC message per POST (batches return `400`), 8 MiB upstream response cap |
 | Ciphertext-only archive | `age` ciphertext only; zero decryption key or code in the binary |
 | Hardened container | Read-only root filesystem, uid `65532`, dropped capabilities, `no-new-privileges` |
@@ -40,3 +40,7 @@ Recalled notes and library snippets are tagged **untrusted historical data**. Re
 - Failed bearer authentication behind a proxy without real client IP forwarding shares a loopback source address.
 - Search and describe metadata calls are not individually audited; tool invocations are audited.
 - Archive metadata (project names, session IDs, byte sizes, timestamps) is visible to the server host.
+
+## Reporting a problem
+
+Private reports are accepted through [GitHub security advisories](https://github.com/danilkotelnikov/Cammut/security/advisories/new). The machine-readable contact and expiry live in [/.well-known/security.txt](https://cammut.cc/.well-known/security.txt).
